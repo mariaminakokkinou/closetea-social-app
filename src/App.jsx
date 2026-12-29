@@ -2,13 +2,16 @@ import { useMemo, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
   ArrowDownUp, ArrowLeft, ArrowRight, Bell, Bookmark, Check, ChevronDown, ChevronLeft, ChevronRight,
-  CircleHelp, Compass, Heart, ImagePlus, LayoutGrid, LogOut, Menu, MessageCircle, MoreHorizontal,
+  CircleHelp, CloudSun, Compass, Heart, ImagePlus, LayoutGrid, LocateFixed, LogOut, MapPin, Menu, MessageCircle, MoreHorizontal,
   Plus, RefreshCw, Search, Send, Settings2, Shirt, SlidersHorizontal, Sparkles, ThumbsDown, ThumbsUp, UserRound, Users, X,
 } from 'lucide-react'
 import {
   Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import { generateStyleRecommendations, STYLE_SCORE_WEIGHTS } from './style-recommendations.js'
+import {
+  describeWeatherCode, fetchCurrentWeather, getCityFromCoordinates, getWeatherRecommendationLabel, searchCities,
+} from './weather.js'
 
 const STORE_KEY = 'closetea-demo-v1'
 const categories = ['Tops', 'Knitwear', 'Bottoms', 'Outerwear', 'Dresses', 'Shoes', 'Accessories']
@@ -341,14 +344,100 @@ function StyleMe({ data, update }) {
   const [occasion, setOccasion] = useState('')
   const [aesthetic, setAesthetic] = useState('')
   const [season, setSeason] = useState('')
-  const [weather, setWeather] = useState('')
+  const [manualWeather, setManualWeather] = useState('')
   const [colors, setColors] = useState('')
+  const [weatherReport, setWeatherReport] = useState(null)
+  const [weatherLoading, setWeatherLoading] = useState(false)
+  const [weatherError, setWeatherError] = useState('')
+  const [cityQuery, setCityQuery] = useState('')
+  const [cityResults, setCityResults] = useState([])
   const [generated, setGenerated] = useState(null)
   const [generatedBriefKey, setGeneratedBriefKey] = useState('')
   const [resultBrief, setResultBrief] = useState(null)
   const [seenKeys, setSeenKeys] = useState([])
-  const brief = { occasion, aesthetic, season, weather, colors: colors.trim() }
+  const activeWeather = manualWeather || (weatherReport ? getWeatherRecommendationLabel(weatherReport) : '')
+  const liveWeather = weatherReport && !manualWeather
+    ? {
+      temperatureC: weatherReport.temperatureC,
+      precipitationMm: weatherReport.precipitationMm,
+      weatherCode: weatherReport.weatherCode,
+      windKmh: weatherReport.windKmh,
+    }
+    : null
+  const brief = { occasion, aesthetic, season, weather: activeWeather, liveWeather, colors: colors.trim() }
   const briefKey = JSON.stringify(brief)
+  const loadWeather = async (latitude, longitude, locationLabel = '') => {
+    setWeatherLoading(true)
+    setWeatherError('')
+    setWeatherReport(null)
+    setCityResults([])
+    try {
+      const current = await fetchCurrentWeather(latitude, longitude)
+      let resolvedLocation = locationLabel
+      if (!resolvedLocation) {
+        try {
+          resolvedLocation = await getCityFromCoordinates(latitude, longitude)
+        } catch {
+          resolvedLocation = null
+        }
+      }
+      setWeatherReport({
+        ...current,
+        locationLabel: resolvedLocation || 'City unavailable · current location',
+        condition: describeWeatherCode(current.weatherCode),
+      })
+      setManualWeather('')
+    } catch (error) {
+      setWeatherError(error.message)
+    } finally {
+      setWeatherLoading(false)
+    }
+  }
+  const requestCurrentLocation = () => {
+    setWeatherError('')
+    setCityResults([])
+    if (!navigator.geolocation) {
+      setWeatherError('Location is not available in this browser. Search for a city or choose weather manually.')
+      return
+    }
+    setWeatherLoading(true)
+    setWeatherReport(null)
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => { void loadWeather(coords.latitude, coords.longitude) },
+      (error) => {
+        const message = error.code === 1
+          ? 'Location permission was denied. Search for a city or choose weather manually.'
+          : error.code === 3
+            ? 'Location lookup timed out. Try again, search for a city, or choose weather manually.'
+            : 'Your location could not be determined. Search for a city or choose weather manually.'
+        setWeatherError(message)
+        setWeatherLoading(false)
+      },
+      { enableHighAccuracy: false, maximumAge: 600000, timeout: 12000 },
+    )
+  }
+  const searchCity = async () => {
+    if (!cityQuery.trim()) {
+      setWeatherError('Enter a city name to search.')
+      return
+    }
+    setWeatherLoading(true)
+    setWeatherError('')
+    setWeatherReport(null)
+    setCityResults([])
+    try {
+      const matches = await searchCities(cityQuery.trim())
+      if (!matches.length) {
+        setWeatherError('No matching city found. Try a fuller name or choose weather manually.')
+      } else {
+        setCityResults(matches)
+      }
+    } catch (error) {
+      setWeatherError(error.message)
+    } finally {
+      setWeatherLoading(false)
+    }
+  }
   const submitBrief = (event) => {
     event.preventDefault()
     const sameBrief = generatedBriefKey === briefKey
@@ -362,7 +451,8 @@ function StyleMe({ data, update }) {
   }
   const saveOutfit = (outfit) => update((current) => {
     const existing = current.looks.find((look) => look.recommendationKey === outfit.key)
-    const savedBrief = resultBrief || brief
+    const savedBrief = { ...(resultBrief || brief) }
+    delete savedBrief.liveWeather
     return {
       ...current,
       looks: existing
@@ -389,7 +479,7 @@ function StyleMe({ data, update }) {
     else styleFeedback[outfit.key] = feedback
     return { ...current, styleFeedback }
   })
-  const canGenerate = occasion && aesthetic && season && weather
+  const canGenerate = Boolean(occasion && aesthetic && season && activeWeather)
   const noRecommendations = generated && generated.outfits.length === 0
   const hasMissingCategories = noRecommendations && generated.missingCategories.length > 0
   const missingBase = generated?.missingCategories.filter((category) => category !== 'shoes') || []
@@ -403,15 +493,36 @@ function StyleMe({ data, update }) {
     <div className="ai-layout">
       <form className="ai-form-card" onSubmit={submitBrief}>
         <div className="ai-title"><span className="ai-icon"><Sparkles size={19} /></span><div><span className="eyebrow">YOUR STYLE BRIEF</span><h2>Set the scene.</h2></div></div>
+        <div className="weather-panel" aria-live="polite">
+          <div className="weather-panel-heading"><CloudSun size={17} /><span><b>Weather nearby</b><small>Live conditions for your outfit</small></span></div>
+          {weatherLoading && <p className="weather-status" role="status">Checking weather…</p>}
+          {weatherReport && <div className="weather-current">
+            <div><b>{weatherReport.locationLabel}</b><span>{weatherReport.condition}</span></div>
+            <strong>{Math.round(weatherReport.temperatureC)}°C</strong>
+            <small>{weatherReport.precipitationMm.toFixed(1)} mm precipitation · {Math.round(weatherReport.windKmh)} km/h wind</small>
+          </div>}
+          {!weatherReport && !weatherLoading && <p className="weather-status">Use your location or search a city. No live conditions are shown until fetched.</p>}
+          {weatherError && <p className="weather-error" role="alert">{weatherError}</p>}
+          <div className="weather-actions">
+            <Button type="button" variant="outline" disabled={weatherLoading} onClick={requestCurrentLocation}><LocateFixed size={14} /> Use my location</Button>
+            <div className="weather-city-search">
+              <input aria-label="Search for a city" className="form-control" value={cityQuery} onChange={(event) => setCityQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void searchCity() } }} placeholder="Search city" disabled={weatherLoading} />
+              <Button type="button" variant="outline" disabled={weatherLoading} onClick={() => void searchCity()} aria-label="Search city"><Search size={14} /> Search</Button>
+            </div>
+          </div>
+          {cityResults.length > 0 && <div className="weather-city-results" aria-label="Matching cities">{cityResults.map((city) => <button key={city.id} type="button" disabled={weatherLoading} onClick={() => void loadWeather(city.latitude, city.longitude, city.label)}><MapPin size={13} />{city.label}</button>)}</div>}
+          <label className="weather-manual"><span className="field-label">Manual weather selection <span className="optional">Fallback or override</span></span><select aria-label="Manual weather selection" className="form-control" value={manualWeather} onChange={(event) => setManualWeather(event.target.value)} disabled={weatherLoading}><option value="">{weatherReport ? 'Use live conditions' : 'Choose manually or fetch live'}</option>{['Cool', 'Mild', 'Warm', 'Rainy', 'Windy'].map((entry) => <option key={entry}>{entry}</option>)}</select></label>
+          <small className="weather-attribution">Forecast and city search: Open-Meteo · reverse city lookup: OpenStreetMap. Location is not saved.</small>
+          <small className="field-hint">{manualWeather ? 'Your manual condition is being used.' : weatherReport ? 'Live temperature and precipitation affect the weather score; your season selection is scored separately.' : 'If live weather is unavailable, choose a condition manually.'}</small>
+        </div>
         <label><span className="field-label">What’s the occasion?</span><select aria-label="Occasion" required className="form-control" value={occasion} onChange={(event) => setOccasion(event.target.value)}><option value="">Choose an occasion</option>{['Everyday', 'Work or study', 'Dinner', 'A special event', 'A day outside'].map((entry) => <option key={entry}>{entry}</option>)}</select></label>
         <label><span className="field-label">What feels like you?</span><select aria-label="Aesthetic" required className="form-control" value={aesthetic} onChange={(event) => setAesthetic(event.target.value)}><option value="">Choose an aesthetic</option>{['Minimal & considered', 'Relaxed & easy', 'Soft & romantic', 'Playful & expressive', 'Classic & timeless'].map((entry) => <option key={entry}>{entry}</option>)}</select></label>
         <label><span className="field-label">Which season?</span><select aria-label="Season" required className="form-control" value={season} onChange={(event) => setSeason(event.target.value)}><option value="">Choose a season</option>{['Spring', 'Summer', 'Autumn', 'Winter'].map((entry) => <option key={entry}>{entry}</option>)}</select></label>
-        <label><span className="field-label">What’s it like outside?</span><select aria-label="Weather" required className="form-control" value={weather} onChange={(event) => setWeather(event.target.value)}><option value="">Choose the weather</option>{['Cool', 'Mild', 'Warm', 'Rainy', 'Windy'].map((entry) => <option key={entry}>{entry}</option>)}</select></label>
         <label><span className="field-label">Colors to wear <span className="optional">Optional</span></span><input aria-label="Preferred colors" className="form-control" value={colors} onChange={(event) => setColors(event.target.value)} placeholder="e.g. black, cream, olive" /><small className="field-hint">Separate colors with commas; recommendations use closet color labels.</small></label>
         <Button type="submit" disabled={!canGenerate}><Sparkles size={16} /> {generated ? 'Regenerate outfits' : 'Find my outfits'}</Button>
       </form>
       <div className={`ai-result ${generated ? 'ai-result-populated' : ''}`}>
-        {!generated && <div className="ai-prompt"><span className="prompt-sparkle">✳</span><span className="eyebrow">A THOUGHTFUL START</span><h2>Getting dressed<br />should feel like you.</h2><p>Choose an occasion, aesthetic, season, weather, and optional colors. Style Me will combine only photographed pieces from your wardrobe.</p><div className="brief-chips">{occasion && <span>{occasion}</span>}{aesthetic && <span>{aesthetic}</span>}{season && <span>{season}</span>}{weather && <span>{weather}</span>}</div></div>}
+        {!generated && <div className="ai-prompt"><span className="prompt-sparkle">✳</span><span className="eyebrow">A THOUGHTFUL START</span><h2>Getting dressed<br />should feel like you.</h2><p>Choose an occasion, aesthetic, season, weather, and optional colors. Style Me will combine only photographed pieces from your wardrobe.</p><div className="brief-chips">{occasion && <span>{occasion}</span>}{aesthetic && <span>{aesthetic}</span>}{season && <span>{season}</span>}{activeWeather && <span>{weatherReport && !manualWeather ? `${weatherReport.condition} · ${Math.round(weatherReport.temperatureC)}°C` : activeWeather}</span>}</div></div>}
         {generated && generated.outfits.length > 0 && <div className="style-results">
           <div className="style-results-heading"><div><span className="eyebrow">FROM YOUR WARDROBE</span><h2>{generated.outfits.length} complete {generated.outfits.length === 1 ? 'look' : 'looks'}</h2></div><Button type="button" variant="outline" className="style-regenerate" onClick={submitBrief}><RefreshCw size={14} /> Regenerate</Button></div>
           <p className="style-score-note">Rule-based compatibility estimate · {STYLE_SCORE_WEIGHTS.map((factor) => `${factor.label} ${factor.weight}%`).join(' · ')}</p>

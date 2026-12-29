@@ -153,10 +153,25 @@ function scoreColor(items, preferredColors) {
 }
 
 function scoreWeather(items, weather) {
-  const score = signalScore(items, weatherSignals[weather] || weatherSignals.Mild)
-  const needsLayer = ['Cool', 'Rainy', 'Windy'].includes(weather)
+  const score = weather.liveWeather
+    ? scoreLiveWeather(items, weather.liveWeather)
+    : signalScore(items, weatherSignals[weather.weather] || weatherSignals.Mild)
+  const needsLayer = ['Cool', 'Rainy', 'Windy'].includes(weather.weather)
   const hasLayer = items.some((item) => isCategory(item, 'Outerwear'))
   return clamp(score - (needsLayer && !hasLayer ? 8 : 0))
+}
+
+function scoreLiveWeather(items, liveWeather) {
+  const temperatureSignal = liveWeather.temperatureC <= 12
+    ? weatherSignals.Cool
+    : liveWeather.temperatureC >= 24 ? weatherSignals.Warm : weatherSignals.Mild
+  const temperatureFit = signalScore(items, temperatureSignal)
+  const isRaining = liveWeather.precipitationMm >= 0.1
+    || [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99].includes(liveWeather.weatherCode)
+  const isWindy = liveWeather.windKmh >= 30
+  if (isRaining) return Math.round(temperatureFit * 0.7 + signalScore(items, weatherSignals.Rainy) * 0.3)
+  if (isWindy) return Math.round(temperatureFit * 0.7 + signalScore(items, weatherSignals.Windy) * 0.3)
+  return temperatureFit
 }
 
 function scoreStructure(items) {
@@ -174,7 +189,7 @@ function scoreOutfit(items, brief) {
     occasion: signalScore(items, occasionSignals[brief.occasion] || occasionSignals.Everyday),
     aesthetic: signalScore(items, aestheticSignals[brief.aesthetic] || aestheticSignals['Minimal & considered']),
     season: signalScore(items, seasonSignals[brief.season] || seasonSignals.Spring),
-    weather: scoreWeather(items, brief.weather),
+    weather: scoreWeather(items, brief),
     color: scoreColor(items, preferredColors),
     structure: scoreStructure(items),
   }
@@ -195,7 +210,7 @@ function rankPool(items, limit, brief) {
       item,
       score: signalScore([item], aestheticSignals[brief.aesthetic] || aestheticSignals['Minimal & considered'])
         + signalScore([item], seasonSignals[brief.season] || seasonSignals.Spring)
-        + signalScore([item], weatherSignals[brief.weather] || weatherSignals.Mild)
+        + scoreWeather([item], brief)
         + scoreColor([item], preferredColors),
     }))
     .sort((first, second) => second.score - first.score || first.item.name.localeCompare(second.item.name) || first.item.id.localeCompare(second.item.id))
@@ -211,6 +226,9 @@ function explainOutfit(items, brief, score) {
   const outerwear = items.find((item) => isCategory(item, 'Outerwear'))
   const colors = [...new Set(items.map((item) => item.color).filter(Boolean))]
   const preferences = colorPreferences(brief.colors)
+  const weatherDescription = brief.liveWeather
+    ? `${brief.liveWeather.temperatureC}°C and ${brief.liveWeather.precipitationMm} mm current precipitation`
+    : `${brief.weather.toLowerCase()} weather`
   const matchedPreferences = preferences.filter((preference) => items.some((item) => colorParts(item).some((color) => color.includes(preference) || preference.includes(color))))
   const colorReason = preferences.length
     ? matchedPreferences.length
@@ -224,9 +242,9 @@ function explainOutfit(items, brief, score) {
       : `${top?.name || 'A top'} and ${bottom?.name || 'a bottom'} make a complete base with ${shoes?.name || 'shoes'}.`,
     colorReason,
     outerwear
-      ? `${outerwear.name} adds a layer for ${brief.weather.toLowerCase()} weather.`
-      : `No extra layer was added for ${brief.weather.toLowerCase()} weather.`,
-    `${brief.occasion} and ${brief.aesthetic} match: ${score.factors.find((factor) => factor.key === 'occasion')?.score}/100 occasion fit and ${score.factors.find((factor) => factor.key === 'aesthetic')?.score}/100 aesthetic fit.`,
+      ? `${outerwear.name} adds a layer for ${weatherDescription}.`
+      : `No extra layer was added for ${weatherDescription}.`,
+    `${brief.season} season, ${brief.occasion}, and ${brief.aesthetic} fit are included in the score.`,
   ]
 }
 
