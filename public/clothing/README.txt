@@ -1,0 +1,1 @@
+CLOSetea clothing starter. Images are cropped from user-supplied screenshots, not generated. Check each crop and metadata before public use. Upload clothing/ to public/clothing and use products.csv for mapping. Some screenshots may contain UI fragments or partial products.
