@@ -3,11 +3,12 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-r
 import {
   ArrowDownUp, ArrowLeft, ArrowRight, Bell, Bookmark, Check, ChevronDown, ChevronLeft, ChevronRight,
   CircleHelp, Compass, Heart, ImagePlus, LayoutGrid, LogOut, Menu, MessageCircle, MoreHorizontal,
-  Plus, Search, Send, Settings2, Shirt, SlidersHorizontal, Sparkles, UserRound, Users, X,
+  Plus, RefreshCw, Search, Send, Settings2, Shirt, SlidersHorizontal, Sparkles, ThumbsDown, ThumbsUp, UserRound, Users, X,
 } from 'lucide-react'
 import {
   Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
+import { generateStyleRecommendations, STYLE_SCORE_WEIGHTS } from './style-recommendations.js'
 
 const STORE_KEY = 'closetea-demo-v1'
 const categories = ['Tops', 'Knitwear', 'Bottoms', 'Outerwear', 'Dresses', 'Shoes', 'Accessories']
@@ -35,6 +36,7 @@ const initialState = {
   messages: {},
   requests: initialRequests,
   looks: [],
+  styleFeedback: {},
   catalogImported: false,
   catalogItemIds: [],
   profile: { name: 'Alex Morgan', handle: '@alex.morgan', bio: 'Learning to get dressed for myself.', initials: 'AM', isPublic: true, wardrobePublic: false },
@@ -158,7 +160,7 @@ function App({ catalog, catalogIssues }) {
           <Route path="/studio" element={<Studio data={data} update={update} onProfile={navigateProfile} />} />
           <Route path="/discover" element={<Discover data={data} onFollow={follow} onProfile={navigateProfile} />} />
           <Route path="/messages" element={<Messages data={data} update={update} />} />
-          <Route path="/style-me" element={<StyleMe data={data} />} />
+          <Route path="/style-me" element={<StyleMe data={data} update={update} />} />
           <Route path="/profile" element={<Profile data={data} update={update} onModal={setModal} />} />
           <Route path="/profile/:personId" element={<Profile data={data} update={update} onModal={setModal} />} />
           <Route path="*" element={<Navigate to="/" replace />} />
@@ -272,7 +274,7 @@ function Studio({ data, update, onProfile }) {
         <div className="form-two"><label><span className="field-label">Look name</span><input className="form-control" value={lookTitle} onChange={(e) => setLookTitle(e.target.value)} placeholder="e.g. A slow Sunday" /></label><label><span className="field-label">Occasion <span className="optional">Optional</span></span><select className="form-control" value={occasion} onChange={(e) => setOccasion(e.target.value)}><option value="">Choose an occasion</option>{['Everyday', 'Work', 'Dinner', 'Weekend', 'A special moment'].map((item) => <option key={item}>{item}</option>)}</select></label></div>
         <Button onClick={saveLook} disabled={!lookTitle.trim()}><Bookmark size={15} /> {suggestionFor ? 'Submit look suggestion' : 'Save look draft'}</Button>
       </div>
-      <div className="studio-side"><div className="studio-tip"><Sparkles size={18} /><span className="eyebrow">GOOD TO KNOW</span><h3>Make it personal.</h3><p>Choose pieces from your closet, or browse the public wardrobes of friends you follow. Your look drafts stay yours until you share them.</p></div><div className="saved-looks"><h3>Your look drafts <span>{data.looks.length}</span></h3>{data.looks.length ? data.looks.map((look) => <div className="draft-row" key={look.id}><span className="draft-icon"><Bookmark size={15} /></span><span><b>{look.title}</b><small>{look.occasion || 'No occasion'} · Draft</small></span><ChevronRight size={16} /></div>) : <p>No drafts yet. Your first idea can start here.</p>}</div></div>
+      <div className="studio-side"><div className="studio-tip"><Sparkles size={18} /><span className="eyebrow">GOOD TO KNOW</span><h3>Make it personal.</h3><p>Choose pieces from your closet, or browse the public wardrobes of friends you follow. Your look drafts stay yours until you share them.</p></div><div className="saved-looks"><h3>Your look drafts <span>{data.looks.length}</span></h3>{data.looks.length ? data.looks.map((look) => <div className="draft-row" key={look.id}><span className="draft-icon"><Bookmark size={15} /></span><span><b>{look.title}</b><small>{look.occasion || 'No occasion'} · {look.source === 'style-me' ? 'Saved outfit' : 'Draft'}</small></span><ChevronRight size={16} /></div>) : <p>No drafts yet. Your first idea can start here.</p>}</div></div>
     </div> : <div className="requests-layout">
       <form className="request-form" onSubmit={submitRequest}><div className="request-form-head"><span className="eyebrow">ASK YOUR PEOPLE</span><h2>What are you getting dressed for?</h2><p>Share a moment and let your friends help you find a look.</p></div><label><span className="field-label">The occasion</span><select className="form-control" required value={requestOccasion} onChange={(e) => setRequestOccasion(e.target.value)}><option value="">Select an occasion</option>{['Dinner with friends', 'A day at university', 'An interview', 'A weekend away', 'Something else'].map((item) => <option key={item}>{item}</option>)}</select></label><label><span className="field-label">A little more detail</span><textarea className="form-control textarea" maxLength={220} value={requestText} onChange={(e) => setRequestText(e.target.value)} placeholder="What are you hoping to feel like? Any details your friends should know?" required /></label><div className="request-form-footer"><span>Only wardrobes you’re allowed to see can be used.</span><Button type="submit"><Send size={15} /> Share request</Button></div></form>
       <div className="request-feed"><div className="request-feed-heading"><span className="eyebrow">FROM YOUR CIRCLE</span><span>{data.requests.length} requests</span></div>{data.requests.length ? data.requests.map((request) => { const requester = people.find((person) => person.id === request.ownerId); return <RequestCard key={request.id} request={request} requester={request.ownerId === 'me' ? data.profile : requester} data={data} update={update} onSuggest={() => { setSuggestionFor(request.id); setLookTitle(`A look for ${request.occasion.toLowerCase()}`); setSelectedOwner(request.ownerId === 'me' ? 'me' : requester?.id || 'me'); setSelectedItems([]); setTab('Create a Look') }} /> }) : <EmptyState icon={MessageCircle} title="No requests just yet" body="Create the first one and invite your circle into the conversation." />}</div>
@@ -335,12 +337,105 @@ function Messages({ data, update }) {
   return <section><PageHeading eyebrow="YOUR CONVERSATIONS" title="Messages" subtitle="A little place to keep in touch." /><div className="messages-shell"><aside className="conversation-list"><div className="conversation-list-title"><h3>Conversations</h3></div>{conversations.map((conversation) => <button className={`conversation-row ${active === conversation.id ? 'conversation-active' : ''}`} key={conversation.id} onClick={() => setActive(conversation.id)}><Avatar person={conversation.person} /><span><b>{conversation.person.name}</b><small>{data.messages[conversation.id]?.at(-1)?.text || conversation.preview}</small></span><i className="online-dot" /></button>)}</aside><div className="chat-panel"><div className="chat-head"><Avatar person={current.person} /><span><b>{current.person.name}</b><small>{current.group ? 'Group conversation · local demo' : 'Demo conversation · local to this browser'}</small></span></div><div className="chat-body"><div className="chat-date">TODAY</div>{messages.map((message, index) => <div className={`message-row ${message.from === 'me' ? 'message-mine' : ''}`} key={`${active}-${index}`}><div className="message-bubble">{message.text}<small>{message.time}</small></div></div>)}</div><form className="chat-compose" onSubmit={sendMessage}><input value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a message…" aria-label="Message" /><button type="submit" aria-label="Send message" disabled={!text.trim()}><Send size={17} /></button></form><div className="chat-disclaimer">Messages are a local demo and are not delivered to other users.</div></div></div></section>
 }
 
-function StyleMe({ data }) {
+function StyleMe({ data, update }) {
   const [occasion, setOccasion] = useState('')
   const [aesthetic, setAesthetic] = useState('')
+  const [season, setSeason] = useState('')
   const [weather, setWeather] = useState('')
-  const [submitted, setSubmitted] = useState(false)
-  return <section><PageHeading eyebrow="A LITTLE HELP, WHEN YOU NEED IT" title="Style Me" subtitle="Tell us about the day. We’ll help you find a way to dress for it." /><div className="ai-layout"><div className="ai-form-card"><div className="ai-title"><span className="ai-icon"><Sparkles size={19} /></span><div><span className="eyebrow">YOUR STYLE BRIEF</span><h2>Set the scene.</h2></div></div><label><span className="field-label">What’s the occasion?</span><select className="form-control" value={occasion} onChange={(e) => setOccasion(e.target.value)}><option value="">Choose an occasion</option>{['Everyday', 'Work or study', 'Dinner', 'A special event', 'A day outside'].map((entry) => <option key={entry}>{entry}</option>)}</select></label><label><span className="field-label">What feels like you?</span><select className="form-control" value={aesthetic} onChange={(e) => setAesthetic(e.target.value)}><option value="">Choose an aesthetic</option>{['Minimal & considered', 'Relaxed & easy', 'Soft & romantic', 'Playful & expressive', 'Classic & timeless'].map((entry) => <option key={entry}>{entry}</option>)}</select></label><label><span className="field-label">What’s it like outside?</span><select className="form-control" value={weather} onChange={(e) => setWeather(e.target.value)}><option value="">Choose the weather</option>{['Cool', 'Mild', 'Warm', 'Rainy', 'Windy'].map((entry) => <option key={entry}>{entry}</option>)}</select></label><Button onClick={() => setSubmitted(true)} disabled={!occasion || !aesthetic || !weather}><Sparkles size={16} /> Find my feeling</Button></div><div className="ai-result">{submitted ? <EmptyState icon={Shirt} title="Your style brief is ready" body="Your closet is now in place. Personalized outfit recommendations are a later feature; your brief is saved for this visit." action={<Link className="text-link" to="/wardrobe">Explore My Wardrobe <ArrowRight size={15} /></Link>} /> : <div className="ai-prompt"><span className="prompt-sparkle">✳</span><span className="eyebrow">A THOUGHTFUL START</span><h2>Getting dressed<br />should feel like you.</h2><p>Choose an occasion, a mood, and the weather. When your wardrobe has pieces, this is where your personal suggestions will live.</p><div className="brief-chips">{occasion && <span>{occasion}</span>}{aesthetic && <span>{aesthetic}</span>}{weather && <span>{weather}</span>}</div></div>}</div></div><p className="ai-footnote"><Sparkles size={14} /> This demo prepares your style brief only. Personal recommendations will arrive after your wardrobe is ready.</p></section>
+  const [colors, setColors] = useState('')
+  const [generated, setGenerated] = useState(null)
+  const [generatedBriefKey, setGeneratedBriefKey] = useState('')
+  const [resultBrief, setResultBrief] = useState(null)
+  const [seenKeys, setSeenKeys] = useState([])
+  const brief = { occasion, aesthetic, season, weather, colors: colors.trim() }
+  const briefKey = JSON.stringify(brief)
+  const submitBrief = (event) => {
+    event.preventDefault()
+    const sameBrief = generatedBriefKey === briefKey
+    const dislikedKeys = Object.entries(data.styleFeedback || {}).filter(([, feedback]) => feedback === 'not-for-me').map(([key]) => key)
+    const excludedKeys = [...(sameBrief ? seenKeys : []), ...dislikedKeys]
+    const result = generateStyleRecommendations(data.items, brief, { excludedKeys })
+    setGenerated(result)
+    setGeneratedBriefKey(briefKey)
+    setResultBrief(brief)
+    setSeenKeys(sameBrief ? [...seenKeys, ...result.outfits.map((outfit) => outfit.key)] : result.outfits.map((outfit) => outfit.key))
+  }
+  const saveOutfit = (outfit) => update((current) => {
+    const existing = current.looks.find((look) => look.recommendationKey === outfit.key)
+    const savedBrief = resultBrief || brief
+    return {
+      ...current,
+      looks: existing
+        ? current.looks.filter((look) => look.recommendationKey !== outfit.key)
+        : [{
+          id: crypto.randomUUID(),
+          title: `${savedBrief.occasion} · ${outfit.items[0].name}`,
+          occasion: savedBrief.occasion,
+          ownerId: 'me',
+          source: 'style-me',
+          recommendationKey: outfit.key,
+          itemIds: outfit.items.map((item) => item.id),
+          score: outfit.score,
+          factors: outfit.factors,
+          explanation: outfit.explanation,
+          brief: savedBrief,
+          createdAt: new Date().toISOString(),
+        }, ...current.looks],
+    }
+  })
+  const saveFeedback = (outfit, feedback) => update((current) => {
+    const styleFeedback = { ...current.styleFeedback }
+    if (styleFeedback[outfit.key] === feedback) delete styleFeedback[outfit.key]
+    else styleFeedback[outfit.key] = feedback
+    return { ...current, styleFeedback }
+  })
+  const canGenerate = occasion && aesthetic && season && weather
+  const noRecommendations = generated && generated.outfits.length === 0
+  const hasMissingCategories = noRecommendations && generated.missingCategories.length > 0
+  const missingBase = generated?.missingCategories.filter((category) => category !== 'shoes') || []
+  const missingNeeds = []
+  if (missingBase.length === 2) missingNeeds.push('a top and bottom (or a dress)')
+  else if (missingBase.some((category) => category.startsWith('tops'))) missingNeeds.push('a top (or a dress)')
+  else if (missingBase.length) missingNeeds.push('a bottom (or a dress)')
+  if (generated?.missingCategories.includes('shoes')) missingNeeds.push('shoes')
+  return <section>
+    <PageHeading eyebrow="A LITTLE HELP, WHEN YOU NEED IT" title="Style Me" subtitle="A thoughtful outfit from pieces already in your wardrobe." />
+    <div className="ai-layout">
+      <form className="ai-form-card" onSubmit={submitBrief}>
+        <div className="ai-title"><span className="ai-icon"><Sparkles size={19} /></span><div><span className="eyebrow">YOUR STYLE BRIEF</span><h2>Set the scene.</h2></div></div>
+        <label><span className="field-label">What’s the occasion?</span><select aria-label="Occasion" required className="form-control" value={occasion} onChange={(event) => setOccasion(event.target.value)}><option value="">Choose an occasion</option>{['Everyday', 'Work or study', 'Dinner', 'A special event', 'A day outside'].map((entry) => <option key={entry}>{entry}</option>)}</select></label>
+        <label><span className="field-label">What feels like you?</span><select aria-label="Aesthetic" required className="form-control" value={aesthetic} onChange={(event) => setAesthetic(event.target.value)}><option value="">Choose an aesthetic</option>{['Minimal & considered', 'Relaxed & easy', 'Soft & romantic', 'Playful & expressive', 'Classic & timeless'].map((entry) => <option key={entry}>{entry}</option>)}</select></label>
+        <label><span className="field-label">Which season?</span><select aria-label="Season" required className="form-control" value={season} onChange={(event) => setSeason(event.target.value)}><option value="">Choose a season</option>{['Spring', 'Summer', 'Autumn', 'Winter'].map((entry) => <option key={entry}>{entry}</option>)}</select></label>
+        <label><span className="field-label">What’s it like outside?</span><select aria-label="Weather" required className="form-control" value={weather} onChange={(event) => setWeather(event.target.value)}><option value="">Choose the weather</option>{['Cool', 'Mild', 'Warm', 'Rainy', 'Windy'].map((entry) => <option key={entry}>{entry}</option>)}</select></label>
+        <label><span className="field-label">Colors to wear <span className="optional">Optional</span></span><input aria-label="Preferred colors" className="form-control" value={colors} onChange={(event) => setColors(event.target.value)} placeholder="e.g. black, cream, olive" /><small className="field-hint">Separate colors with commas; recommendations use closet color labels.</small></label>
+        <Button type="submit" disabled={!canGenerate}><Sparkles size={16} /> {generated ? 'Regenerate outfits' : 'Find my outfits'}</Button>
+      </form>
+      <div className={`ai-result ${generated ? 'ai-result-populated' : ''}`}>
+        {!generated && <div className="ai-prompt"><span className="prompt-sparkle">✳</span><span className="eyebrow">A THOUGHTFUL START</span><h2>Getting dressed<br />should feel like you.</h2><p>Choose an occasion, aesthetic, season, weather, and optional colors. Style Me will combine only photographed pieces from your wardrobe.</p><div className="brief-chips">{occasion && <span>{occasion}</span>}{aesthetic && <span>{aesthetic}</span>}{season && <span>{season}</span>}{weather && <span>{weather}</span>}</div></div>}
+        {generated && generated.outfits.length > 0 && <div className="style-results">
+          <div className="style-results-heading"><div><span className="eyebrow">FROM YOUR WARDROBE</span><h2>{generated.outfits.length} complete {generated.outfits.length === 1 ? 'look' : 'looks'}</h2></div><Button type="button" variant="outline" className="style-regenerate" onClick={submitBrief}><RefreshCw size={14} /> Regenerate</Button></div>
+          <p className="style-score-note">Rule-based compatibility estimate · {STYLE_SCORE_WEIGHTS.map((factor) => `${factor.label} ${factor.weight}%`).join(' · ')}</p>
+          {generated.outfits.map((outfit, index) => <RecommendationCard key={outfit.key} outfit={outfit} number={index + 1} data={data} onSave={saveOutfit} onFeedback={saveFeedback} />)}
+          {generated.outfits.length < 3 && <p className="style-availability-note">Only {generated.outfits.length} new distinct looks are available for this brief. Change a preference or add more photographed pieces to see more.</p>}
+        </div>}
+        {hasMissingCategories && <EmptyState icon={Shirt} title="A few categories are missing" body={`Add ${missingNeeds.join(' plus ')} with photos to build a complete look. Style Me only uses real pieces already in your wardrobe.`} action={<Link className="text-link" to="/wardrobe">Visit My Wardrobe <ArrowRight size={15} /></Link>} />}
+        {noRecommendations && !hasMissingCategories && <EmptyState icon={Shirt} title="No new looks for this brief" body="There are no more distinct combinations to show. Change your occasion, colors, or other preferences to explore a different set." />}
+      </div>
+    </div>
+    <p className="ai-footnote"><Sparkles size={14} /> Recommendations are local, metadata-based scores—not trained ML or a claim of personal fit. Feedback and saved looks stay in this browser.</p>
+  </section>
+}
+
+function RecommendationCard({ outfit, number, data, onSave, onFeedback }) {
+  const saved = data.looks.some((look) => look.recommendationKey === outfit.key)
+  const feedback = data.styleFeedback?.[outfit.key]
+  return <article className="style-outfit-card">
+    <div className="style-outfit-heading"><div><span className="eyebrow">LOOK {String(number).padStart(2, '0')}</span><h3>{outfit.score}<small>/100</small></h3></div><span className="style-score-label">Compatibility</span></div>
+    <div className="style-outfit-items">{outfit.items.map((item) => <div className="style-outfit-item" key={item.id}><div className="style-item-image"><img src={item.image} alt={item.name} /><span>{item.category}</span></div><b>{item.name}</b><small>{item.color || item.subcategory}</small></div>)}</div>
+    <ul className="style-reasons">{outfit.explanation.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+    <details className="style-score-breakdown"><summary>See weighted score breakdown</summary><ul>{outfit.factors.map((factor) => <li key={factor.key}><span>{factor.label} <small>{factor.score}/100 × {factor.weight}%</small></span><b>{factor.points}/{factor.weight}</b></li>)}</ul></details>
+    <div className="style-outfit-actions"><Button type="button" variant="outline" onClick={() => onSave(outfit)}><Bookmark size={14} fill={saved ? 'currentColor' : 'none'} /> {saved ? 'Saved' : 'Save outfit'}</Button><div className="style-feedback" aria-label="Outfit feedback"><button type="button" aria-label="Looks like me" title="Looks like me" className={feedback === 'looks-like-me' ? 'feedback-selected' : ''} onClick={() => onFeedback(outfit, 'looks-like-me')}><ThumbsUp size={15} /></button><button type="button" aria-label="Not for me" title="Not for me" className={feedback === 'not-for-me' ? 'feedback-selected' : ''} onClick={() => onFeedback(outfit, 'not-for-me')}><ThumbsDown size={15} /></button></div></div>
+  </article>
 }
 
 function Profile({ data, update, onModal }) {
