@@ -9,15 +9,30 @@ const root = ReactDOM.createRoot(document.getElementById('root'))
 
 async function startApp() {
   try {
-    const response = await fetch('/clothing/products.csv')
-    if (!response.ok) throw new Error(`Catalog request failed (${response.status}).`)
-    const catalog = parseProductsCsv(await response.text())
+    const [coreResponse, secondResponse] = await Promise.all([
+      fetch('/clothing/products.csv'),
+      fetch('/clothing/products2.csv'),
+    ])
+    if (!coreResponse.ok) throw new Error(`Primary catalog request failed (${coreResponse.status}).`)
+    if (!secondResponse.ok) throw new Error(`Second catalog request failed (${secondResponse.status}).`)
+    const [coreProducts, secondProducts] = await Promise.all([
+      coreResponse.text().then((csv) => parseProductsCsv(csv, 'core')),
+      secondResponse.text().then((csv) => parseProductsCsv(csv, 'second')),
+    ])
+    const allProducts = [...coreProducts, ...secondProducts]
+    const ids = new Set()
+    for (const product of allProducts) {
+      if (ids.has(product.id)) throw new Error(`Catalogs contain duplicate product ID "${product.id}".`)
+      ids.add(product.id)
+    }
+    const catalog = allProducts.filter((product) => product.image)
+    const catalogIssues = allProducts.filter((product) => !product.image)
     if (!catalog.length) throw new Error('The clothing catalog is empty.')
 
     root.render(
       <React.StrictMode>
         <BrowserRouter>
-          <App catalog={catalog} />
+          <App catalog={catalog} catalogIssues={catalogIssues} />
         </BrowserRouter>
       </React.StrictMode>,
     )

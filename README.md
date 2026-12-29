@@ -2,4 +2,6 @@
 
 Run locally with `npm install` and `npm run dev`.
 
-`public/clothing/products.csv` seeds the demo wardrobe on first launch. Item names, categories, colors, and descriptions come from the CSV; images stay unchanged under `public/clothing/clothing/`.
+`public/clothing/products.csv` and `public/clothing/products2.csv` seed the demo wardrobe. Available images are served from their collection folders and displayed with `object-fit: contain` on white. Catalog migration preserves existing user data and avoids importing the same item twice.
+
+The primary collection has 126 items. The second has 64 available images; 35 rows with missing source images are excluded and reported in My Wardrobe. Five incomplete garment crops are flagged in item details because the original source images were unavailable. The primary CSV has no wearer labels, so its items are marked Unisex rather than assigning unsupported labels.

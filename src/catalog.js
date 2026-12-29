@@ -1,4 +1,4 @@
-export function parseProductsCsv(csv) {
+export function parseProductsCsv(csv, collection) {
   const rows = []
   let row = []
   let field = ''
@@ -38,7 +38,7 @@ export function parseProductsCsv(csv) {
   }
 
   const [headers, ...records] = rows
-  const required = ['id', 'name', 'category', 'color', 'image', 'description']
+  const required = ['id', 'name', 'category', 'color', 'description']
   if (!headers || required.some((header) => !headers.includes(header))) {
     throw new Error('The clothing catalog is missing required columns.')
   }
@@ -46,8 +46,7 @@ export function parseProductsCsv(csv) {
   const products = records.map((values) => Object.fromEntries(headers.map((header, index) => [header, values[index] ?? ''])))
   const ids = new Set()
   return products.map((product) => {
-    const imageName = product.image.split('/').filter(Boolean).at(-1)
-    if (!product.id || !product.name || !product.category || !product.color || !imageName || !product.description) {
+    if (!product.id || !product.name || !product.category || !product.color || !product.description) {
       throw new Error(`The clothing catalog has an incomplete row for "${product.id || product.name || 'unknown item'}".`)
     }
     if (ids.has(product.id)) throw new Error(`The clothing catalog contains duplicate item ID "${product.id}".`)
@@ -58,8 +57,11 @@ export function parseProductsCsv(csv) {
       category: product.category,
       subcategory: product.subcategory,
       color: product.color,
-      image: `/clothing/clothing/${imageName}`,
+      image: product.image,
       description: product.description,
+      gender: product.gender || 'Unisex',
+      reviewStatus: product.reviewStatus || 'reviewed',
+      sourceCollection: collection,
       ownerId: 'me',
       visibility: 'private',
       createdAt: '',

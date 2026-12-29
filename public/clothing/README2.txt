@@ -1,0 +1,1 @@
+99 product candidates. Crops from uploaded screenshots plus 9 AI-generated products. Review crops and metadata before importing. Men/Women labels are collection tags, not inferred identities. The 9 generated assets were generated with Microsoft Copilot. Visual in this file was generated with Microsoft Copilot.

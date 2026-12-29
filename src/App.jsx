@@ -36,6 +36,7 @@ const initialState = {
   requests: initialRequests,
   looks: [],
   catalogImported: false,
+  catalogItemIds: [],
   profile: { name: 'Alex Morgan', handle: '@alex.morgan', bio: 'Learning to get dressed for myself.', initials: 'AM', isPublic: true, wardrobePublic: false },
 }
 
@@ -43,15 +44,37 @@ function readState(catalog) {
   try {
     const parsed = JSON.parse(localStorage.getItem(STORE_KEY) || 'null')
     const state = parsed ? { ...initialState, ...parsed } : { ...initialState }
-    if (!state.catalogImported) {
-      const existingIds = new Set(state.items.map((item) => item.id))
-      state.items = [...catalog.filter((item) => !existingIds.has(item.id)), ...state.items]
-      state.catalogImported = true
+    const existingItems = Array.isArray(state.items) ? state.items : []
+    const productsById = new Map(catalog.map((item) => [item.id, item]))
+    const items = existingItems.map((item) => {
+      const product = productsById.get(item.id)
+      return product ? {
+        ...item,
+        ...product,
+        createdAt: item.createdAt || product.createdAt,
+        ownerId: item.ownerId || product.ownerId,
+        visibility: item.visibility || product.visibility,
+      } : item
+    })
+    const existingIds = new Set(items.map((item) => item.id))
+    const importedIds = new Set(Array.isArray(state.catalogItemIds) ? state.catalogItemIds : [])
+
+    if (parsed?.catalogImported && !Array.isArray(parsed.catalogItemIds)) {
+      for (const item of catalog) {
+        if (item.sourceCollection === 'core') importedIds.add(item.id)
+      }
     }
-    return state
+    for (const item of catalog) {
+      if (!existingIds.has(item.id) && !importedIds.has(item.id)) {
+        items.push(item)
+        existingIds.add(item.id)
+      }
+      importedIds.add(item.id)
+    }
+    return { ...state, items, catalogImported: true, catalogItemIds: [...importedIds] }
   } catch (error) {
     console.error('Could not load closetea demo data', error)
-    return { ...initialState, items: catalog, catalogImported: true }
+    return { ...initialState, items: catalog, catalogImported: true, catalogItemIds: catalog.map((item) => item.id) }
   }
 }
 
@@ -77,7 +100,7 @@ function Button({ children, variant = 'primary', className = '', ...props }) {
   return <button className={`button button-${variant} ${className}`} {...props}>{children}</button>
 }
 
-function App({ catalog }) {
+function App({ catalog, catalogIssues }) {
   const [data, update] = useClosetea(catalog)
   const [mobileNav, setMobileNav] = useState(false)
   const [modal, setModal] = useState(null)
@@ -131,7 +154,7 @@ function App({ catalog }) {
       <div className="page-container">
         <Routes>
           <Route path="/" element={<Feed data={data} update={update} onProfile={navigateProfile} onLike={toggleLike} onSave={toggleSave} onFollow={follow} onModal={setModal} />} />
-          <Route path="/wardrobe" element={<Wardrobe data={data} update={update} onModal={setModal} />} />
+          <Route path="/wardrobe" element={<Wardrobe data={data} update={update} onModal={setModal} catalogIssues={catalogIssues} />} />
           <Route path="/studio" element={<Studio data={data} update={update} onProfile={navigateProfile} />} />
           <Route path="/discover" element={<Discover data={data} onFollow={follow} onProfile={navigateProfile} />} />
           <Route path="/messages" element={<Messages data={data} update={update} />} />
@@ -185,20 +208,23 @@ function EmptyState({ icon: Icon = Sparkles, title, body, action }) {
   return <div className="empty-state"><span className="empty-icon"><Icon size={22} strokeWidth={1.5} /></span><h3>{title}</h3><p>{body}</p>{action}</div>
 }
 
-function Wardrobe({ data, update, onModal }) {
+function Wardrobe({ data, update, onModal, catalogIssues }) {
   const [category, setCategory] = useState('All pieces')
+  const [gender, setGender] = useState('All styles')
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState('Recently added')
   const filtered = data.items.filter((item) => {
     const matchesCategory = category === 'All pieces' || item.category === category
-    const searchable = [item.name, item.category, item.color, item.description].filter(Boolean).join(' ').toLowerCase()
-    return matchesCategory && searchable.includes(query.toLowerCase())
+    const matchesGender = gender === 'All styles' || item.gender === gender
+    const searchable = [item.name, item.category, item.subcategory, item.color, item.gender, item.description].filter(Boolean).join(' ').toLowerCase()
+    return matchesCategory && matchesGender && searchable.includes(query.toLowerCase())
   }).sort((a, b) => sort === 'Name A–Z' ? a.name.localeCompare(b.name) : (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
   return <section>
     <PageHeading eyebrow="YOUR PERSONAL ARCHIVE" title="My Wardrobe" subtitle="A thoughtful home for the pieces you love." action={<Button onClick={() => onModal({ type: 'add-item' })}><Plus size={16} /> Add item</Button>} />
-    <div className="wardrobe-toolbar"><label className="search-field"><Search size={17} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search your wardrobe" /></label><label className="sort-select"><ArrowDownUp size={15} /><select value={sort} onChange={(e) => setSort(e.target.value)}><option>Recently added</option><option>Name A–Z</option></select></label><button className="filter-button" onClick={() => onModal({ type: 'wardrobe-help' })}><SlidersHorizontal size={16} /><span>Filters</span></button></div>
+    {catalogIssues.length > 0 && <div className="catalog-review-note" role="status"><b>{catalogIssues.length} source images unavailable</b><span>Those CSV rows are flagged for review and excluded until their original image files are supplied.</span></div>}
+    <div className="wardrobe-toolbar"><label className="search-field"><Search size={17} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, color or style" /></label><label className="sort-select"><Users size={15} /><select aria-label="Filter by gender" value={gender} onChange={(e) => setGender(e.target.value)}><option>All styles</option><option>Women</option><option>Men</option><option>Unisex</option></select></label><label className="sort-select"><ArrowDownUp size={15} /><select aria-label="Sort wardrobe" value={sort} onChange={(e) => setSort(e.target.value)}><option>Recently added</option><option>Name A–Z</option></select></label><button className="filter-button" onClick={() => onModal({ type: 'wardrobe-help' })}><SlidersHorizontal size={16} /><span>Filters</span></button></div>
     <div className="category-scroller"><button className={category === 'All pieces' ? 'active' : ''} onClick={() => setCategory('All pieces')}>All pieces <span>{data.items.length}</span></button>{categories.map((item) => <button key={item} className={category === item ? 'active' : ''} onClick={() => setCategory(item)}>{item}<span>{data.items.filter((piece) => piece.category === item).length}</span></button>)}</div>
-    {filtered.length ? <div className="wardrobe-grid">{filtered.map((item) => <button className="wardrobe-item" key={item.id} onClick={() => onModal({ type: 'item-detail', item })}><div className="item-visual">{item.image ? <img src={item.image} alt={item.name} /> : <Shirt size={35} strokeWidth={1} />}<span>{item.category}</span></div><strong>{item.name}</strong><small>{item.color || item.brand || 'No color added'}</small></button>)}</div> : <EmptyState icon={Shirt} title={query ? 'No pieces found' : category === 'All pieces' ? 'Your wardrobe starts here' : `No ${category.toLowerCase()} yet`} body={query ? 'Try another search or clear the field to see all your pieces.' : category === 'All pieces' ? 'Add a piece whenever you are ready.' : `No imported pieces in ${category.toLowerCase()} yet. Add an item when you find one.`} action={!query && <Button variant="outline" onClick={() => onModal({ type: 'add-item' })}><Plus size={16} /> Add item</Button>} />}
+    {filtered.length ? <div className="wardrobe-grid">{filtered.map((item) => <button className="wardrobe-item" key={item.id} onClick={() => onModal({ type: 'item-detail', item })}><div className="item-visual">{item.image ? <img src={item.image} alt={item.name} /> : <Shirt size={35} strokeWidth={1} />}<span>{item.category}</span>{item.reviewStatus?.startsWith('needs source') && <span className="review-badge">Source image needed</span>}</div><strong>{item.name}</strong><small>{item.color || item.brand || 'No color added'} · {item.gender || 'Unisex'}</small></button>)}</div> : <EmptyState icon={Shirt} title={query || gender !== 'All styles' ? 'No pieces found' : category === 'All pieces' ? 'Your wardrobe starts here' : `No ${category.toLowerCase()} yet`} body={query || gender !== 'All styles' ? 'Try another search or filter to see more pieces.' : category === 'All pieces' ? 'Add a piece whenever you are ready.' : `No imported pieces in ${category.toLowerCase()} yet. Add an item when you find one.`} action={!query && <Button variant="outline" onClick={() => onModal({ type: 'add-item' })}><Plus size={16} /> Add item</Button>} />}
     <div className="wardrobe-foot"><span>{filtered.length} {filtered.length === 1 ? 'piece' : 'pieces'} in view</span><span>Your wardrobe is private by default.</span></div>
   </section>
 }
@@ -314,7 +340,7 @@ function StyleMe({ data }) {
   const [aesthetic, setAesthetic] = useState('')
   const [weather, setWeather] = useState('')
   const [submitted, setSubmitted] = useState(false)
-  return <section><PageHeading eyebrow="A LITTLE HELP, WHEN YOU NEED IT" title="Style Me" subtitle="Tell us about the day. We’ll help you find a way to dress for it." /><div className="ai-layout"><div className="ai-form-card"><div className="ai-title"><span className="ai-icon"><Sparkles size={19} /></span><div><span className="eyebrow">YOUR STYLE BRIEF</span><h2>Set the scene.</h2></div></div><label><span className="field-label">What’s the occasion?</span><select className="form-control" value={occasion} onChange={(e) => setOccasion(e.target.value)}><option value="">Choose an occasion</option>{['Everyday', 'Work or study', 'Dinner', 'A special event', 'A day outside'].map((entry) => <option key={entry}>{entry}</option>)}</select></label><label><span className="field-label">What feels like you?</span><select className="form-control" value={aesthetic} onChange={(e) => setAesthetic(e.target.value)}><option value="">Choose an aesthetic</option>{['Minimal & considered', 'Relaxed & easy', 'Soft & romantic', 'Playful & expressive', 'Classic & timeless'].map((entry) => <option key={entry}>{entry}</option>)}</select></label><label><span className="field-label">What’s it like outside?</span><select className="form-control" value={weather} onChange={(e) => setWeather(e.target.value)}><option value="">Choose the weather</option>{['Cool', 'Mild', 'Warm', 'Rainy', 'Windy'].map((entry) => <option key={entry}>{entry}</option>)}</select></label><Button onClick={() => setSubmitted(true)} disabled={!occasion || !aesthetic || !weather}><Sparkles size={16} /> Find my feeling</Button></div><div className="ai-result">{submitted ? <EmptyState icon={Shirt} title="Your wardrobe is ready for its first piece" body="Style Me will be able to suggest looks once you add items to your wardrobe. Your style brief is saved for this visit." action={<Link className="text-link" to="/wardrobe">Visit My Wardrobe <ArrowRight size={15} /></Link>} /> : <div className="ai-prompt"><span className="prompt-sparkle">✳</span><span className="eyebrow">A THOUGHTFUL START</span><h2>Getting dressed<br />should feel like you.</h2><p>Choose an occasion, a mood, and the weather. When your wardrobe has pieces, this is where your personal suggestions will live.</p><div className="brief-chips">{occasion && <span>{occasion}</span>}{aesthetic && <span>{aesthetic}</span>}{weather && <span>{weather}</span>}</div></div>}</div></div><p className="ai-footnote"><Sparkles size={14} /> This demo prepares your style brief only. Personal recommendations will arrive after your wardrobe is ready.</p></section>
+  return <section><PageHeading eyebrow="A LITTLE HELP, WHEN YOU NEED IT" title="Style Me" subtitle="Tell us about the day. We’ll help you find a way to dress for it." /><div className="ai-layout"><div className="ai-form-card"><div className="ai-title"><span className="ai-icon"><Sparkles size={19} /></span><div><span className="eyebrow">YOUR STYLE BRIEF</span><h2>Set the scene.</h2></div></div><label><span className="field-label">What’s the occasion?</span><select className="form-control" value={occasion} onChange={(e) => setOccasion(e.target.value)}><option value="">Choose an occasion</option>{['Everyday', 'Work or study', 'Dinner', 'A special event', 'A day outside'].map((entry) => <option key={entry}>{entry}</option>)}</select></label><label><span className="field-label">What feels like you?</span><select className="form-control" value={aesthetic} onChange={(e) => setAesthetic(e.target.value)}><option value="">Choose an aesthetic</option>{['Minimal & considered', 'Relaxed & easy', 'Soft & romantic', 'Playful & expressive', 'Classic & timeless'].map((entry) => <option key={entry}>{entry}</option>)}</select></label><label><span className="field-label">What’s it like outside?</span><select className="form-control" value={weather} onChange={(e) => setWeather(e.target.value)}><option value="">Choose the weather</option>{['Cool', 'Mild', 'Warm', 'Rainy', 'Windy'].map((entry) => <option key={entry}>{entry}</option>)}</select></label><Button onClick={() => setSubmitted(true)} disabled={!occasion || !aesthetic || !weather}><Sparkles size={16} /> Find my feeling</Button></div><div className="ai-result">{submitted ? <EmptyState icon={Shirt} title="Your style brief is ready" body="Your closet is now in place. Personalized outfit recommendations are a later feature; your brief is saved for this visit." action={<Link className="text-link" to="/wardrobe">Explore My Wardrobe <ArrowRight size={15} /></Link>} /> : <div className="ai-prompt"><span className="prompt-sparkle">✳</span><span className="eyebrow">A THOUGHTFUL START</span><h2>Getting dressed<br />should feel like you.</h2><p>Choose an occasion, a mood, and the weather. When your wardrobe has pieces, this is where your personal suggestions will live.</p><div className="brief-chips">{occasion && <span>{occasion}</span>}{aesthetic && <span>{aesthetic}</span>}{weather && <span>{weather}</span>}</div></div>}</div></div><p className="ai-footnote"><Sparkles size={14} /> This demo prepares your style brief only. Personal recommendations will arrive after your wardrobe is ready.</p></section>
 }
 
 function Profile({ data, update, onModal }) {
@@ -357,7 +383,7 @@ function Modal({ modal, onClose, data, update }) {
   const saveItem = (e) => {
     e.preventDefault()
     if (!name.trim()) return
-    update((current) => ({ ...current, items: [{ id: crypto.randomUUID(), ownerId: 'me', visibility: 'private', name: name.trim(), category, brand: brand.trim(), image, createdAt: new Date().toISOString() }, ...current.items] }))
+    update((current) => ({ ...current, items: [{ id: crypto.randomUUID(), ownerId: 'me', visibility: 'private', name: name.trim(), category, brand: brand.trim(), gender: 'Unisex', image, createdAt: new Date().toISOString() }, ...current.items] }))
     onClose()
   }
   const sharePost = (e) => {
@@ -375,7 +401,7 @@ function Modal({ modal, onClose, data, update }) {
   let title = modal.type === 'add-item' ? 'Add a piece' : modal.type === 'compose' ? 'Share a moment' : modal.type === 'comments' ? 'The conversation' : modal.type === 'edit-profile' ? 'Your profile' : modal.type === 'item-detail' ? modal.item.name : modal.type === 'post-detail' ? modal.post.mood : modal.type === 'notice' ? 'A quiet moment' : 'A little note'
   return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><div className="modal-card"><div className="modal-heading"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Close"><X size={19} /></button></div>
     {modal.type === 'add-item' && <form className="modal-form" onSubmit={saveItem}><div className="upload-box"><input type="file" accept="image/*" onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; const reader = new FileReader(); reader.onload = () => setImage(String(reader.result)); reader.readAsDataURL(file) }} /><span>{image ? <img src={image} alt="Selected item preview" /> : <><ImagePlus size={23} /><b>Add a photo</b><small>Optional · saved only in this browser</small></>}</span></div><label><span className="field-label">Piece name</span><input className="form-control" required value={name} onChange={(e) => setName(e.target.value)} placeholder="Give your piece a name" /></label><label><span className="field-label">Category</span><select className="form-control" value={category} onChange={(e) => setCategory(e.target.value)}>{categories.map((entry) => <option key={entry}>{entry}</option>)}</select></label><label><span className="field-label">Brand <span className="optional">Optional</span></span><input className="form-control" value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="Add a brand" /></label><Button type="submit"><Plus size={15} /> Add to wardrobe</Button></form>}
-    {modal.type === 'item-detail' && <div className="item-detail">{modal.item.image && <img src={modal.item.image} alt={modal.item.name} />}<span className="eyebrow">{modal.item.category}</span><p className="item-color">{modal.item.color || 'No color added'}</p><p className="item-description">{modal.item.description || modal.item.brand || 'No description added'}</p><Button variant="outline" onClick={() => { update((current) => ({ ...current, items: current.items.filter((entry) => entry.id !== modal.item.id) })); onClose() }}>Remove from wardrobe</Button></div>}
+    {modal.type === 'item-detail' && <div className="item-detail">{modal.item.image && <img src={modal.item.image} alt={modal.item.name} />}<span className="eyebrow">{modal.item.category} · {modal.item.gender || 'Unisex'}</span><p className="item-color">{modal.item.color || 'No color added'}</p><p className="item-description">{modal.item.description || modal.item.brand || 'No description added'}</p>{modal.item.reviewStatus?.startsWith('needs source') && <p className="image-review-warning" role="note">This crop is incomplete. Its original screenshot was unavailable, so no missing garment detail has been recreated.</p>}<Button variant="outline" onClick={() => { update((current) => ({ ...current, items: current.items.filter((entry) => entry.id !== modal.item.id) })); onClose() }}>Remove from wardrobe</Button></div>}
     {modal.type === 'compose' && <form className="modal-form" onSubmit={sharePost}><p className="modal-intro">Share a little note with your community. This demo doesn’t upload or display clothing images.</p><label><span className="field-label">What’s on your mind?</span><textarea className="form-control textarea" maxLength={240} required value={caption} onChange={(e) => setCaption(e.target.value)} placeholder="A moment, a mood, a little style note…" /></label><Button type="submit"><Send size={15} /> Share moment</Button></form>}
     {modal.type === 'comments' && <><div className="comments-list">{(data.comments[post.id] || []).length ? data.comments[post.id].map((entry, index) => <div className="comment-row" key={index}><span className="comment-avatar">{data.profile.initials}</span><p><b>{data.profile.handle}</b>{entry}</p></div>) : <p className="no-comments">No comments yet. Start a kind conversation.</p>}</div><form className="comment-form" onSubmit={addComment}><input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Add a comment…" /><button type="submit" disabled={!comment.trim()} aria-label="Post comment"><Send size={16} /></button></form></>}
     {modal.type === 'post-detail' && <div className="post-detail"><div className="editorial-panel"><span className="eyebrow">{modal.person.handle}</span><span className="editorial-title">{post.mood}</span><span className="editorial-rule" /><span className="editorial-note">{post.note}</span></div><p>{post.caption}</p></div>}
