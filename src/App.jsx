@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
   ArrowDownUp, ArrowLeft, ArrowRight, Bell, Bookmark, Check, ChevronDown, ChevronLeft, ChevronRight,
@@ -8,7 +8,7 @@ import {
 import {
   Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
-import { generateStyleRecommendations, STYLE_SCORE_WEIGHTS } from './style-recommendations.js'
+import { generateStyleRecommendations, OUTFIT_MODEL_FEATURES, STYLE_SCORE_WEIGHTS } from './style-recommendations.js'
 import {
   describeWeatherCode, fetchCurrentWeather, getCityFromCoordinates, getWeatherRecommendationLabel, searchCities,
 } from './weather.js'
@@ -351,10 +351,40 @@ function StyleMe({ data, update }) {
   const [weatherError, setWeatherError] = useState('')
   const [cityQuery, setCityQuery] = useState('')
   const [cityResults, setCityResults] = useState([])
+  const [trainedModel, setTrainedModel] = useState(null)
+  const [modelStatus, setModelStatus] = useState('loading')
+  const [modelError, setModelError] = useState('')
   const [generated, setGenerated] = useState(null)
   const [generatedBriefKey, setGeneratedBriefKey] = useState('')
   const [resultBrief, setResultBrief] = useState(null)
   const [seenKeys, setSeenKeys] = useState([])
+  useEffect(() => {
+    let active = true
+    fetch('/ml/outfit-model.json')
+      .then((response) => {
+        if (!response.ok) throw new Error(`Trained model file returned HTTP ${response.status}.`)
+        return response.json()
+      })
+      .then((model) => {
+        const validModel = model.schema_version === 1
+          && model.model_type === 'scikit-learn LogisticRegression'
+          && model.synthetic_data === true
+          && JSON.stringify(model.features) === JSON.stringify(OUTFIT_MODEL_FEATURES)
+          && Number.isFinite(model.intercept)
+          && ['scaler_mean', 'scaler_scale', 'coefficients'].every((key) => Array.isArray(model[key]) && model[key].length === OUTFIT_MODEL_FEATURES.length && model[key].every(Number.isFinite))
+          && model.scaler_scale.every((scale) => scale > 0)
+        if (!validModel) throw new Error('The trained model artifact has an unsupported schema.')
+        if (!active) return
+        setTrainedModel(model)
+        setModelStatus('ready')
+      })
+      .catch((error) => {
+        if (!active) return
+        setModelError(error.message || 'The trained model could not be loaded.')
+        setModelStatus('fallback')
+      })
+    return () => { active = false }
+  }, [])
   const activeWeather = manualWeather || (weatherReport ? getWeatherRecommendationLabel(weatherReport) : '')
   const liveWeather = weatherReport && !manualWeather
     ? {
@@ -443,7 +473,7 @@ function StyleMe({ data, update }) {
     const sameBrief = generatedBriefKey === briefKey
     const dislikedKeys = Object.entries(data.styleFeedback || {}).filter(([, feedback]) => feedback === 'not-for-me').map(([key]) => key)
     const excludedKeys = [...(sameBrief ? seenKeys : []), ...dislikedKeys]
-    const result = generateStyleRecommendations(data.items, brief, { excludedKeys })
+    const result = generateStyleRecommendations(data.items, brief, { excludedKeys, trainedModel })
     setGenerated(result)
     setGeneratedBriefKey(briefKey)
     setResultBrief(brief)
@@ -466,6 +496,7 @@ function StyleMe({ data, update }) {
           recommendationKey: outfit.key,
           itemIds: outfit.items.map((item) => item.id),
           score: outfit.score,
+          modelScore: outfit.modelScore,
           factors: outfit.factors,
           explanation: outfit.explanation,
           brief: savedBrief,
@@ -519,13 +550,15 @@ function StyleMe({ data, update }) {
         <label><span className="field-label">What feels like you?</span><select aria-label="Aesthetic" required className="form-control" value={aesthetic} onChange={(event) => setAesthetic(event.target.value)}><option value="">Choose an aesthetic</option>{['Minimal & considered', 'Relaxed & easy', 'Soft & romantic', 'Playful & expressive', 'Classic & timeless'].map((entry) => <option key={entry}>{entry}</option>)}</select></label>
         <label><span className="field-label">Which season?</span><select aria-label="Season" required className="form-control" value={season} onChange={(event) => setSeason(event.target.value)}><option value="">Choose a season</option>{['Spring', 'Summer', 'Autumn', 'Winter'].map((entry) => <option key={entry}>{entry}</option>)}</select></label>
         <label><span className="field-label">Colors to wear <span className="optional">Optional</span></span><input aria-label="Preferred colors" className="form-control" value={colors} onChange={(event) => setColors(event.target.value)} placeholder="e.g. black, cream, olive" /><small className="field-hint">Separate colors with commas; recommendations use closet color labels.</small></label>
-        <Button type="submit" disabled={!canGenerate}><Sparkles size={16} /> {generated ? 'Regenerate outfits' : 'Find my outfits'}</Button>
+        {modelStatus === 'loading' && <small className="field-hint" role="status">Loading the bundled synthetic outfit model…</small>}
+        {modelStatus === 'fallback' && <small className="field-hint" role="status">The trained model is unavailable; rule-based ranking will be used.</small>}
+        <Button type="submit" disabled={!canGenerate || modelStatus === 'loading'}><Sparkles size={16} /> {generated ? 'Regenerate outfits' : 'Find my outfits'}</Button>
       </form>
       <div className={`ai-result ${generated ? 'ai-result-populated' : ''}`}>
         {!generated && <div className="ai-prompt"><span className="prompt-sparkle">✳</span><span className="eyebrow">A THOUGHTFUL START</span><h2>Getting dressed<br />should feel like you.</h2><p>Choose an occasion, aesthetic, season, weather, and optional colors. Style Me will combine only photographed pieces from your wardrobe.</p><div className="brief-chips">{occasion && <span>{occasion}</span>}{aesthetic && <span>{aesthetic}</span>}{season && <span>{season}</span>}{activeWeather && <span>{weatherReport && !manualWeather ? `${weatherReport.condition} · ${Math.round(weatherReport.temperatureC)}°C` : activeWeather}</span>}</div></div>}
         {generated && generated.outfits.length > 0 && <div className="style-results">
           <div className="style-results-heading"><div><span className="eyebrow">FROM YOUR WARDROBE</span><h2>{generated.outfits.length} complete {generated.outfits.length === 1 ? 'look' : 'looks'}</h2></div><Button type="button" variant="outline" className="style-regenerate" onClick={submitBrief}><RefreshCw size={14} /> Regenerate</Button></div>
-          <p className="style-score-note">Rule-based compatibility estimate · {STYLE_SCORE_WEIGHTS.map((factor) => `${factor.label} ${factor.weight}%`).join(' · ')}</p>
+          <p className="style-score-note">{trainedModel ? 'Synthetic-data LogisticRegression ranking · simulated preference prediction, not personal behavior.' : modelStatus === 'loading' ? 'Trained model loading · rule-based compatibility fallback is active.' : `Trained model unavailable · rule-based compatibility fallback is active.${modelError ? ` ${modelError}` : ''}`} Rule-based score weights: {STYLE_SCORE_WEIGHTS.map((factor) => `${factor.label} ${factor.weight}%`).join(' · ')}</p>
           {generated.outfits.map((outfit, index) => <RecommendationCard key={outfit.key} outfit={outfit} number={index + 1} data={data} onSave={saveOutfit} onFeedback={saveFeedback} />)}
           {generated.outfits.length < 3 && <p className="style-availability-note">Only {generated.outfits.length} new distinct looks are available for this brief. Change a preference or add more photographed pieces to see more.</p>}
         </div>}
@@ -540,11 +573,12 @@ function StyleMe({ data, update }) {
 function RecommendationCard({ outfit, number, data, onSave, onFeedback }) {
   const saved = data.looks.some((look) => look.recommendationKey === outfit.key)
   const feedback = data.styleFeedback?.[outfit.key]
+  const displayedScore = outfit.modelScore ?? outfit.score
   return <article className="style-outfit-card">
-    <div className="style-outfit-heading"><div><span className="eyebrow">LOOK {String(number).padStart(2, '0')}</span><h3>{outfit.score}<small>/100</small></h3></div><span className="style-score-label">Compatibility</span></div>
+    <div className="style-outfit-heading"><div><span className="eyebrow">LOOK {String(number).padStart(2, '0')}</span><h3>{displayedScore}<small>/100</small></h3></div><span className="style-score-label">{outfit.modelScore == null ? 'Rule compatibility' : 'Synthetic predicted preference'}</span></div>
     <div className="style-outfit-items">{outfit.items.map((item) => <div className="style-outfit-item" key={item.id}><div className="style-item-image"><img src={item.image} alt={item.name} /><span>{item.category}</span></div><b>{item.name}</b><small>{item.color || item.subcategory}</small></div>)}</div>
     <ul className="style-reasons">{outfit.explanation.map((reason) => <li key={reason}>{reason}</li>)}</ul>
-    <details className="style-score-breakdown"><summary>See weighted score breakdown</summary><ul>{outfit.factors.map((factor) => <li key={factor.key}><span>{factor.label} <small>{factor.score}/100 × {factor.weight}%</small></span><b>{factor.points}/{factor.weight}</b></li>)}</ul></details>
+    <details className="style-score-breakdown"><summary>See rule-based weighted breakdown</summary><ul>{outfit.factors.map((factor) => <li key={factor.key}><span>{factor.label} <small>{factor.score}/100 × {factor.weight}%</small></span><b>{factor.points}/{factor.weight}</b></li>)}</ul></details>
     <div className="style-outfit-actions"><Button type="button" variant="outline" onClick={() => onSave(outfit)}><Bookmark size={14} fill={saved ? 'currentColor' : 'none'} /> {saved ? 'Saved' : 'Save outfit'}</Button><div className="style-feedback" aria-label="Outfit feedback"><button type="button" aria-label="Looks like me" title="Looks like me" className={feedback === 'looks-like-me' ? 'feedback-selected' : ''} onClick={() => onFeedback(outfit, 'looks-like-me')}><ThumbsUp size={15} /></button><button type="button" aria-label="Not for me" title="Not for me" className={feedback === 'not-for-me' ? 'feedback-selected' : ''} onClick={() => onFeedback(outfit, 'not-for-me')}><ThumbsDown size={15} /></button></div></div>
   </article>
 }

@@ -6,6 +6,7 @@ export const STYLE_SCORE_WEIGHTS = [
   { key: 'color', label: 'Color harmony', weight: 15 },
   { key: 'structure', label: 'Outfit balance', weight: 10 },
 ]
+export const OUTFIT_MODEL_FEATURES = ['aesthetic', 'occasion', 'color', 'season', 'weather', 'formality', 'item_compatibility']
 
 const occasionSignals = {
   Everyday: {
@@ -183,6 +184,75 @@ function scoreStructure(items) {
     : 0
 }
 
+const formalityTargets = {
+  Everyday: 0.28,
+  'Work or study': 0.68,
+  Dinner: 0.80,
+  'A special event': 0.94,
+  'A day outside': 0.25,
+}
+const formalTerms = ['tailored', 'blazer', 'dress', 'satin', 'lace', 'heel', 'pump', 'formal', 'silk', 'wool']
+const casualTerms = ['hoodie', 'jogger', 'sweatshirt', 'tee', 'sneaker', 'casual', 'denim', 'jeans', 'relaxed']
+
+function modelColorCompatibility(items, preference) {
+  const preferredColors = String(preference || '').split(/[,;]+/).map(normalize).filter(Boolean)
+  if (!preferredColors.length) return scoreColor(items, []) / 100
+  const scores = items.map((item) => {
+    const colors = colorParts(item)
+    if (preferredColors.some((entry) => entry.split(/\s+/).some((term) => colors.some((color) => color.includes(term) || term.includes(color))))) return 1
+    if (preferredColors.some((entry) => sharesColorGroup(colors, entry.split(/\s+/)))) return 0.62
+    return 0.24
+  })
+  return scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : 0
+}
+
+function modelFormality(items, occasion) {
+  const itemScores = items.map((item) => {
+    const text = normalize([item.name, item.category, item.subcategory, item.description].filter(Boolean).join(' '))
+    const positive = formalTerms.filter((term) => text.includes(term)).length
+    const negative = casualTerms.filter((term) => text.includes(term)).length
+    const dressAdjustment = isCategory(item, 'Dresses') ? 0.08 : 0
+    return clamp(0.52 + Math.min(3, positive) * 0.08 - Math.min(3, negative) * 0.09 + dressAdjustment, 0.05, 0.98)
+  })
+  const average = itemScores.reduce((sum, score) => sum + score, 0) / itemScores.length
+  return clamp(1 - Math.abs(average - (formalityTargets[occasion] ?? formalityTargets.Everyday)) / 0.8, 0, 1)
+}
+
+function modelItemCompatibility(items) {
+  const hasShoes = items.some((item) => isCategory(item, 'Shoes'))
+  const hasTop = items.some((item) => ['Tops', 'Knitwear'].includes(item.category))
+  const hasBottom = items.some((item) => isCategory(item, 'Bottoms'))
+  const hasDress = items.some((item) => isCategory(item, 'Dresses'))
+  const structure = hasTop && hasBottom && hasShoes ? 1 : hasDress && hasShoes ? 0.92 : 0.45
+  return 0.65 * structure + 0.35 * scoreColor(items, []) / 100
+}
+
+export function getOutfitModelFeatures(items, brief) {
+  return [
+    signalScore(items, aestheticSignals[brief.aesthetic] || aestheticSignals['Minimal & considered']) / 100,
+    signalScore(items, occasionSignals[brief.occasion] || occasionSignals.Everyday) / 100,
+    modelColorCompatibility(items, brief.colors),
+    signalScore(items, seasonSignals[brief.season] || seasonSignals.Spring) / 100,
+    signalScore(items, weatherSignals[brief.weather] || weatherSignals.Mild) / 100,
+    modelFormality(items, brief.occasion),
+    modelItemCompatibility(items),
+  ]
+}
+
+export function predictOutfitPreference(items, brief, model) {
+  if (!model || model.schema_version !== 1 || model.features?.join('|') !== OUTFIT_MODEL_FEATURES.join('|')) return null
+  const features = getOutfitModelFeatures(items, brief)
+  if ([model.scaler_mean, model.scaler_scale, model.coefficients].some((values) => !Array.isArray(values) || values.length !== features.length)) return null
+  let decision = model.intercept
+  for (let index = 0; index < features.length; index += 1) {
+    const scale = model.scaler_scale[index]
+    if (![scale, model.scaler_mean[index], model.coefficients[index]].every(Number.isFinite) || scale <= 0) return null
+    decision += ((features[index] - model.scaler_mean[index]) / scale) * model.coefficients[index]
+  }
+  if (!Number.isFinite(decision)) return null
+  return 1 / (1 + Math.exp(-decision))
+}
+
 function scoreOutfit(items, brief) {
   const preferredColors = colorPreferences(brief.colors)
   const rawScores = {
@@ -258,7 +328,7 @@ function isTooSimilar(candidate, selected) {
   })
 }
 
-export function generateStyleRecommendations(wardrobe, brief, { excludedKeys = [] } = {}) {
+export function generateStyleRecommendations(wardrobe, brief, { excludedKeys = [], trainedModel = null } = {}) {
   const ownedItems = wardrobe.filter((item) => (!item.ownerId || item.ownerId === 'me') && item.image && !item.reviewStatus?.startsWith('needs source'))
   const tops = ownedItems.filter((item) => ['Tops', 'Knitwear'].includes(item.category))
   const bottoms = ownedItems.filter((item) => isCategory(item, 'Bottoms'))
@@ -287,10 +357,13 @@ export function generateStyleRecommendations(wardrobe, brief, { excludedKeys = [
         const key = items.map((item) => item.id).sort().join('|')
         if (candidates.has(key)) continue
         const score = scoreOutfit(items, brief)
+        const modelProbability = predictOutfitPreference(items, brief, trainedModel)
         candidates.set(key, {
           key,
           items,
           score: score.score,
+          modelProbability,
+          modelScore: modelProbability == null ? null : Math.round(modelProbability * 100),
           factors: score.factors,
           explanation: explainOutfit(items, brief, score),
         })
@@ -310,7 +383,11 @@ export function generateStyleRecommendations(wardrobe, brief, { excludedKeys = [
   const excluded = new Set(excludedKeys)
   const ranked = [...candidates.values()]
     .filter((candidate) => !excluded.has(candidate.key))
-    .sort((first, second) => second.score - first.score || first.key.localeCompare(second.key))
+    .sort((first, second) => {
+      const firstScore = first.modelProbability ?? first.score / 100
+      const secondScore = second.modelProbability ?? second.score / 100
+      return secondScore - firstScore || second.score - first.score || first.key.localeCompare(second.key)
+    })
   const selected = []
   for (const candidate of ranked) {
     if (!isTooSimilar(candidate, selected)) selected.push(candidate)
