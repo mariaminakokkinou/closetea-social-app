@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
   ArrowDownUp, ArrowLeft, ArrowRight, Bell, Bookmark, Check, ChevronDown, ChevronLeft, ChevronRight,
-  CircleHelp, CloudSun, Compass, Heart, ImagePlus, LayoutGrid, LocateFixed, LogOut, MapPin, Menu, MessageCircle, MoreHorizontal,
-  Plus, RefreshCw, Search, Send, Settings2, Shirt, SlidersHorizontal, Sparkles, ThumbsDown, ThumbsUp, UserRound, Users, X,
+  CircleHelp, CloudSun, Compass, Heart, ImagePlus, LayoutGrid, LocateFixed, LogOut, MapPin, Menu, MessageCircle,
+  Plus, RefreshCw, Search, Send, Settings2, Share2, Shirt, SlidersHorizontal, Sparkles, ThumbsDown, ThumbsUp, UserRound, Users, X,
 } from 'lucide-react'
 import {
   Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -22,9 +22,9 @@ const people = [
   { id: 'mika', name: 'Mika Tanaka', handle: '@mika.in.layers', initials: 'MT', bio: 'Out the door, in my own time.', tags: ['Modern', 'Pre-loved'], followers: 327, public: true, wardrobePublic: true },
 ]
 const initialPosts = [
-  { id: 'p1', author: 'mika', date: '2h ago', caption: 'A slower start, a favourite playlist, and nowhere in particular to be.', mood: 'A softer kind of Monday', note: 'A study in considered layers', likes: 248, comments: 18 },
-  { id: 'p2', author: 'luca', date: '4h ago', caption: 'The pieces I reach for when the day has a few different plans.', mood: 'Off-duty, on purpose', note: 'Easy does it', likes: 316, comments: 27 },
-  { id: 'p3', author: 'naya', date: 'Yesterday', caption: 'Wearing the things that make ordinary days feel a little special.', mood: 'Little things, lately', note: 'A note to self', likes: 184, comments: 12 },
+  { id: 'p1', author: 'mika', date: '2h', caption: 'Leather jacket weather.', mood: 'Leather jacket weather', itemIds: ['clo-278-13', 'clo-246-21', 'clo-257-33', 'clo-ai-06', 'clo-ai-07', 'clo-ai-09'], likes: 248, comments: 18 },
+  { id: 'p2', author: 'luca', date: '4h', caption: 'Wore this on repeat all week.', mood: 'On repeat', itemIds: ['clo-275-23', 'clo-245-13', 'clo-257-23', 'clo-ai-02', 'clo-ai-08', 'clo-ai-07'], likes: 316, comments: 27 },
+  { id: 'p3', author: 'naya', date: 'Yesterday', caption: 'The dress does most of the work.', mood: 'The easy dress', itemIds: ['clo-273-32', 'clo-280-33', 'clo-ai-03', 'clo-ai-07', 'clo-ai-09'], likes: 184, comments: 12 },
 ]
 const initialRequests = [
   { id: 'r1', ownerId: 'zoe', title: 'I have a dinner after a long day on campus.', occasion: 'Dinner with friends', likes: [], comments: [], suggestions: [], favorite: false },
@@ -49,6 +49,10 @@ function readState(catalog) {
   try {
     const parsed = JSON.parse(localStorage.getItem(STORE_KEY) || 'null')
     const state = parsed ? { ...initialState, ...parsed } : { ...initialState }
+    const posts = (Array.isArray(state.posts) ? state.posts : initialPosts).map((post) => {
+      const seed = initialPosts.find((entry) => entry.id === post.id)
+      return seed ? { ...post, caption: seed.caption, mood: seed.mood, itemIds: post.itemIds?.length ? post.itemIds : seed.itemIds } : post
+    })
     const existingItems = Array.isArray(state.items) ? state.items : []
     const productsById = new Map(catalog.map((item) => [item.id, item]))
     const items = existingItems.map((item) => {
@@ -76,7 +80,7 @@ function readState(catalog) {
       }
       importedIds.add(item.id)
     }
-    return { ...state, items, catalogImported: true, catalogItemIds: [...importedIds] }
+    return { ...state, posts, items, catalogImported: true, catalogItemIds: [...importedIds] }
   } catch (error) {
     console.error('Could not load closetea demo data', error)
     return { ...initialState, items: catalog, catalogImported: true, catalogItemIds: catalog.map((item) => item.id) }
@@ -149,7 +153,7 @@ function App({ catalog, catalogIssues }) {
     <main className="main-shell">
       <header className="topbar">
         <button className="icon-button menu-toggle" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu size={20} /></button>
-        <div className="topbar-note">A little inspiration, just for you.</div>
+        <div className="topbar-note">{location.pathname === '/' ? 'Your circle, lately.' : 'A little inspiration, just for you.'}</div>
         <div className="topbar-actions">
           <button className="icon-button" onClick={() => navigate('/discover')} aria-label="Search people"><Search size={19} /></button>
           <button className="icon-button notification-button" onClick={() => setModal({ type: 'notice' })} aria-label="Notifications"><Bell size={19} /><i /></button>
@@ -158,7 +162,7 @@ function App({ catalog, catalogIssues }) {
       </header>
       <div className="page-container">
         <Routes>
-          <Route path="/" element={<Feed data={data} update={update} onProfile={navigateProfile} onLike={toggleLike} onSave={toggleSave} onFollow={follow} onModal={setModal} />} />
+          <Route path="/" element={<Feed catalog={catalog} data={data} onProfile={navigateProfile} onLike={toggleLike} onSave={toggleSave} onFollow={follow} onModal={setModal} />} />
           <Route path="/wardrobe" element={<Wardrobe data={data} update={update} onModal={setModal} catalogIssues={catalogIssues} />} />
           <Route path="/studio" element={<Studio data={data} update={update} onProfile={navigateProfile} />} />
           <Route path="/discover" element={<Discover data={data} onFollow={follow} onProfile={navigateProfile} />} />
@@ -178,35 +182,65 @@ function PageHeading({ eyebrow, title, subtitle, action }) {
   return <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>{action}</div>
 }
 
-function Feed({ data, update, onProfile, onLike, onSave, onFollow, onModal }) {
+function Feed({ catalog, data, onProfile, onLike, onSave, onFollow, onModal }) {
   const [tab, setTab] = useState('For you')
+  const [shareNotice, setShareNotice] = useState('')
   const posts = useMemo(() => tab === 'Following' ? data.posts.filter((post) => data.following.includes(post.author)) : data.posts, [data.posts, data.following, tab])
+  const catalogById = useMemo(() => new Map(catalog.map((item) => [item.id, item])), [catalog])
+  const sharePost = async (post, person) => {
+    const url = new URL(window.location.href)
+    url.hash = `post-${post.id}`
+    const shareUrl = url.toString()
+    const shareText = `${person.handle}: ${post.caption}`
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: `${person.name}'s look`, text: shareText, url: shareUrl })
+        setShareNotice('Shared.')
+        return
+      } catch (error) {
+        if (error.name === 'AbortError') return
+      }
+    }
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard sharing is unavailable in this browser.')
+      await navigator.clipboard.writeText(`${shareText}\n${shareUrl}`)
+      setShareNotice('Link copied.')
+    } catch {
+      onModal({ type: 'share-post', post, person, shareUrl, shareText })
+    }
+  }
   return <div className="feed-layout">
     <section className="feed-main">
-      <PageHeading eyebrow="THE CLOSET SOCIAL CLUB" title="The Feed" subtitle="Good outfits. Better together." action={<Button variant="outline" onClick={() => onModal({ type: 'compose' })}><Plus size={16} /> Share a moment</Button>} />
-      <div className="tabs feed-tabs">{['For you', 'Following'].map((item) => <button key={item} className={tab === item ? 'selected' : ''} onClick={() => setTab(item)}>{item}</button>)}</div>
+      <div className="feed-toolbar"><div className="tabs feed-tabs">{['For you', 'Following'].map((item) => <button key={item} className={tab === item ? 'selected' : ''} onClick={() => setTab(item)}>{item}</button>)}</div><Button variant="outline" onClick={() => onModal({ type: 'compose' })}><Plus size={15} /> Share a look</Button></div>
+      {shareNotice && <p className="feed-share-notice" role="status">{shareNotice}</p>}
       {posts.length ? <div className="post-grid">{posts.map((post) => {
-        const person = people.find((entry) => entry.id === post.author)
-        return <article className="post-card" key={post.id}>
-          <div className="post-head"><button className="post-person" onClick={() => onProfile(person.id)}><Avatar person={person} /><span><b>{person.handle}</b><small>{post.date}</small></span></button><button className="icon-button small" onClick={() => onModal({ type: 'post-menu', post })} aria-label="More post options"><MoreHorizontal size={19} /></button></div>
-          <button className="editorial-panel" onClick={() => onModal({ type: 'post-detail', post, person })}>
-            <span className="editorial-kicker">A LOOK NOTE · {post.date.toUpperCase()}</span><span className="editorial-title">{post.mood}</span><span className="editorial-rule" /><span className="editorial-note">{post.note}</span><span className="editorial-monogram">{person.initials}</span>
-          </button>
-          <div className="post-copy"><p>{post.caption}</p><button onClick={() => onProfile(person.id)}>by {person.name}</button></div>
+        const person = people.find((entry) => entry.id === post.author) || data.profile
+        const postItems = (post.itemIds || []).map((id) => catalogById.get(id)).filter((item) => item?.image && !item.reviewStatus?.startsWith('needs source'))
+        const liked = data.liked.includes(post.id)
+        const saved = data.saved.includes(post.id)
+        const likeCount = post.likes + (liked ? 1 : 0)
+        const openProfile = () => onProfile(post.author === 'me' ? 'me' : person.id)
+        return <article className="post-card" id={`post-${post.id}`} key={post.id}>
+          <div className="post-head"><button className="post-person" onClick={openProfile}><Avatar person={person} /><span><b>{person.handle}</b><small>{post.date}</small></span></button><button className="post-more" onClick={() => onModal({ type: 'post-menu', post })} aria-label="More post options">···</button></div>
+          <button className="post-image-button" onClick={() => onModal({ type: 'post-detail', post, person, items: postItems })} aria-label={`View ${person.name}'s outfit`}><OutfitFlatlay items={postItems} /></button>
           <div className="post-actions">
-            <button className={data.liked.includes(post.id) ? 'action-active' : ''} onClick={() => onLike(post.id)} aria-label="Like post"><Heart size={19} fill={data.liked.includes(post.id) ? 'currentColor' : 'none'} /><span>{post.likes + (data.liked.includes(post.id) ? 1 : 0)}</span></button>
+            <button className={liked ? 'action-active' : ''} onClick={() => onLike(post.id)} aria-label={liked ? 'Unlike post' : 'Like post'}><Heart size={21} fill={liked ? 'currentColor' : 'none'} /></button>
             <button onClick={() => onModal({ type: 'comments', post })} aria-label="Open comments"><MessageCircle size={19} /><span>{post.comments + (data.comments[post.id]?.length || 0)}</span></button>
-            <button className={`save-action ${data.saved.includes(post.id) ? 'action-active' : ''}`} onClick={() => onSave(post.id)} aria-label="Save post"><Bookmark size={18} fill={data.saved.includes(post.id) ? 'currentColor' : 'none'} /></button>
+            <button onClick={() => void sharePost(post, person)} aria-label="Share post"><Share2 size={19} /></button>
+            <button className={`save-action ${saved ? 'action-active' : ''}`} onClick={() => onSave(post.id)} aria-label={saved ? 'Unsave post' : 'Save post'}><Bookmark size={19} fill={saved ? 'currentColor' : 'none'} /></button>
           </div>
+          <div className="post-copy"><b className="post-like-count">{likeCount.toLocaleString()} likes</b><p><button onClick={openProfile}>{person.handle}</button> {post.caption}</p><button className="post-comments-link" onClick={() => onModal({ type: 'comments', post })}>{post.comments + (data.comments[post.id]?.length || 0) ? `View all ${post.comments + (data.comments[post.id]?.length || 0)} comments` : 'Add a comment'}</button></div>
         </article>
-      })}</div> : <EmptyState title="Your circle is quiet for now" body="Follow a few people in Discover and their moments will find their way here." action={<Link className="text-link" to="/discover">Meet the community <ArrowRight size={15} /></Link>} />}
+      })}</div> : <div className="feed-empty"><p>No looks here yet.</p><Link className="text-link" to="/discover">Find people <ArrowRight size={15} /></Link></div>}
     </section>
     <aside className="feed-aside">
-      <div className="aside-card welcome-card"><span className="eyebrow">A NOTE FROM CLOSET</span><h2>Style is better<br />when it’s shared.</h2><p>Find inspiration, ask a friend, and make a little more of what you have.</p><Link to="/studio" className="text-link">Visit Style Studio <ArrowRight size={15} /></Link></div>
-      <div className="aside-card discover-card"><div className="aside-head"><h3>People to discover</h3><Link to="/discover">See all</Link></div>{people.slice(0, 3).map((person) => <div className="mini-person" key={person.id}><button className="mini-person-main" onClick={() => onProfile(person.id)}><Avatar person={person} size="sm" /><span><b>{person.handle}</b><small>{person.tags[0]}</small></span></button><button className={`follow-pill ${data.following.includes(person.id) ? 'is-following' : ''}`} onClick={() => onFollow(person.id)}>{data.following.includes(person.id) ? 'Following' : 'Follow'}</button></div>)}</div>
-      <div className="aside-note"><Sparkles size={15} /><span>Thoughtful style, no rules attached.</span></div>
+      <div className="aside-card discover-card"><div className="aside-head"><h3>Suggested</h3><Link to="/discover">See all</Link></div>{people.filter((person) => !data.following.includes(person.id)).slice(0, 3).map((person) => <div className="mini-person" key={person.id}><button className="mini-person-main" onClick={() => onProfile(person.id)}><Avatar person={person} size="sm" /><span><b>{person.handle}</b><small>{person.tags[0]}</small></span></button><button className="follow-pill" onClick={() => onFollow(person.id)}>Follow</button></div>)}</div>
     </aside>
   </div>
+}
+
+function OutfitFlatlay({ items }) {
+  return <div className="outfit-flatlay">{items.length ? items.slice(0, 6).map((item, index) => <img className={`flatlay-item flatlay-position-${index}`} key={`${item.id}-${index}`} src={item.image} alt={item.name} />) : <span className="flatlay-unavailable">Look image unavailable</span>}</div>
 }
 
 function EmptyState({ icon: Icon = Sparkles, title, body, action }) {
@@ -616,6 +650,9 @@ function Modal({ modal, onClose, data, update }) {
   const [brand, setBrand] = useState('')
   const [image, setImage] = useState('')
   const [caption, setCaption] = useState('')
+  const [postCategory, setPostCategory] = useState('Tops')
+  const [postItemIds, setPostItemIds] = useState([])
+  const [copyStatus, setCopyStatus] = useState('')
   const [profileName, setProfileName] = useState(data.profile.name)
   const [bio, setBio] = useState(data.profile.bio)
   const [comment, setComment] = useState('')
@@ -628,9 +665,18 @@ function Modal({ modal, onClose, data, update }) {
   }
   const sharePost = (e) => {
     e.preventDefault()
-    if (!caption.trim()) return
-    update((current) => ({ ...current, posts: [{ id: crypto.randomUUID(), author: 'me', date: 'Just now', caption: caption.trim(), mood: 'A moment in my closet', note: 'Shared with your circle', likes: 0, comments: 0 }, ...current.posts] }))
+    if (!caption.trim() || !postItemIds.length) return
+    update((current) => ({ ...current, posts: [{ id: crypto.randomUUID(), author: 'me', date: 'Just now', caption: caption.trim(), mood: caption.trim().slice(0, 42), itemIds: postItemIds, likes: 0, comments: 0 }, ...current.posts] }))
     onClose()
+  }
+  const copyShareLink = async () => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard is unavailable.')
+      await navigator.clipboard.writeText(`${modal.shareText}\n${modal.shareUrl}`)
+      setCopyStatus('Copied.')
+    } catch {
+      setCopyStatus('Select the link above to copy it.')
+    }
   }
   const addComment = (e) => {
     e.preventDefault()
@@ -638,17 +684,32 @@ function Modal({ modal, onClose, data, update }) {
     update((current) => ({ ...current, comments: { ...current.comments, [post.id]: [...(current.comments[post.id] || []), comment.trim()] } }))
     setComment('')
   }
-  let title = modal.type === 'add-item' ? 'Add a piece' : modal.type === 'compose' ? 'Share a moment' : modal.type === 'comments' ? 'The conversation' : modal.type === 'edit-profile' ? 'Your profile' : modal.type === 'item-detail' ? modal.item.name : modal.type === 'post-detail' ? modal.post.mood : modal.type === 'notice' ? 'A quiet moment' : 'A little note'
-  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><div className="modal-card"><div className="modal-heading"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Close"><X size={19} /></button></div>
+  const availablePostItems = data.items.filter((item) => item.image && !item.reviewStatus?.startsWith('needs source'))
+  const visiblePostItems = availablePostItems.filter((item) => item.category === postCategory)
+  const togglePostItem = (id) => setPostItemIds((current) => current.includes(id)
+    ? current.filter((entry) => entry !== id)
+    : current.length < 6 ? [...current, id] : current)
+  let title = modal.type === 'add-item' ? 'Add a piece' : modal.type === 'compose' ? 'Share a look' : modal.type === 'comments' ? 'Comments' : modal.type === 'edit-profile' ? 'Your profile' : modal.type === 'item-detail' ? modal.item.name : modal.type === 'post-detail' ? 'The look' : modal.type === 'share-post' ? 'Share post' : modal.type === 'notice' ? 'Notifications' : 'A little note'
+  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><div className={`modal-card ${modal.type === 'compose' ? 'modal-card-compose' : ''}`}><div className="modal-heading"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Close"><X size={19} /></button></div>
     {modal.type === 'add-item' && <form className="modal-form" onSubmit={saveItem}><div className="upload-box"><input type="file" accept="image/*" onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; const reader = new FileReader(); reader.onload = () => setImage(String(reader.result)); reader.readAsDataURL(file) }} /><span>{image ? <img src={image} alt="Selected item preview" /> : <><ImagePlus size={23} /><b>Add a photo</b><small>Optional · saved only in this browser</small></>}</span></div><label><span className="field-label">Piece name</span><input className="form-control" required value={name} onChange={(e) => setName(e.target.value)} placeholder="Give your piece a name" /></label><label><span className="field-label">Category</span><select className="form-control" value={category} onChange={(e) => setCategory(e.target.value)}>{categories.map((entry) => <option key={entry}>{entry}</option>)}</select></label><label><span className="field-label">Brand <span className="optional">Optional</span></span><input className="form-control" value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="Add a brand" /></label><Button type="submit"><Plus size={15} /> Add to wardrobe</Button></form>}
     {modal.type === 'item-detail' && <div className="item-detail">{modal.item.image && <img src={modal.item.image} alt={modal.item.name} />}<span className="eyebrow">{modal.item.category} · {modal.item.gender || 'Unisex'}</span><p className="item-color">{modal.item.color || 'No color added'}</p><p className="item-description">{modal.item.description || modal.item.brand || 'No description added'}</p>{modal.item.reviewStatus?.startsWith('needs source') && <p className="image-review-warning" role="note">This crop is incomplete. Its original screenshot was unavailable, so no missing garment detail has been recreated.</p>}<Button variant="outline" onClick={() => { update((current) => ({ ...current, items: current.items.filter((entry) => entry.id !== modal.item.id) })); onClose() }}>Remove from wardrobe</Button></div>}
-    {modal.type === 'compose' && <form className="modal-form" onSubmit={sharePost}><p className="modal-intro">Share a little note with your community. This demo doesn’t upload or display clothing images.</p><label><span className="field-label">What’s on your mind?</span><textarea className="form-control textarea" maxLength={240} required value={caption} onChange={(e) => setCaption(e.target.value)} placeholder="A moment, a mood, a little style note…" /></label><Button type="submit"><Send size={15} /> Share moment</Button></form>}
-    {modal.type === 'comments' && <><div className="comments-list">{(data.comments[post.id] || []).length ? data.comments[post.id].map((entry, index) => <div className="comment-row" key={index}><span className="comment-avatar">{data.profile.initials}</span><p><b>{data.profile.handle}</b>{entry}</p></div>) : <p className="no-comments">No comments yet. Start a kind conversation.</p>}</div><form className="comment-form" onSubmit={addComment}><input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Add a comment…" /><button type="submit" disabled={!comment.trim()} aria-label="Post comment"><Send size={16} /></button></form></>}
-    {modal.type === 'post-detail' && <div className="post-detail"><div className="editorial-panel"><span className="eyebrow">{modal.person.handle}</span><span className="editorial-title">{post.mood}</span><span className="editorial-rule" /><span className="editorial-note">{post.note}</span></div><p>{post.caption}</p></div>}
+    {modal.type === 'compose' && <form className="modal-form look-compose" onSubmit={sharePost}>
+      <label><span className="field-label">Caption</span><textarea className="form-control textarea" maxLength={180} required value={caption} onChange={(e) => setCaption(e.target.value)} placeholder="Say something about the look…" /></label>
+      <div className="look-piece-picker"><div className="field-label">Pieces in this look <span className="optional">{postItemIds.length}/6</span></div>
+        <div className="look-piece-tabs">{categories.map((entry) => <button type="button" key={entry} className={postCategory === entry ? 'selected' : ''} onClick={() => setPostCategory(entry)}>{entry}</button>)}</div>
+        {visiblePostItems.length ? <div className="look-piece-options">{visiblePostItems.map((item) => <button type="button" key={item.id} className={postItemIds.includes(item.id) ? 'look-piece-selected' : ''} aria-pressed={postItemIds.includes(item.id)} onClick={() => togglePostItem(item.id)}><img src={item.image} alt="" /><span>{item.name}</span>{postItemIds.includes(item.id) && <Check size={14} />}</button>)}</div> : <p className="modal-intro">No photographed {postCategory.toLowerCase()} in your wardrobe.</p>}
+      </div>
+      {postItemIds.length > 0 && <div className="look-piece-summary">{postItemIds.map((id) => { const item = data.items.find((entry) => entry.id === id); return item && <span key={id}>{item.name}</span> })}</div>}
+      {!availablePostItems.length && <p className="modal-intro">Add a photographed piece to your wardrobe before sharing a look.</p>}
+      <Button type="submit" disabled={!caption.trim() || !postItemIds.length}><Share2 size={15} /> Share look</Button>
+    </form>}
+    {modal.type === 'comments' && <><div className="comments-list">{(data.comments[post.id] || []).length ? data.comments[post.id].map((entry, index) => <div className="comment-row" key={index}><span className="comment-avatar">{data.profile.initials}</span><p><b>{data.profile.handle}</b>{entry}</p></div>) : <p className="no-comments">No comments yet.</p>}</div><form className="comment-form" onSubmit={addComment}><input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Add a comment…" /><button type="submit" disabled={!comment.trim()} aria-label="Post comment"><Send size={16} /></button></form></>}
+    {modal.type === 'post-detail' && <div className="post-detail"><OutfitFlatlay items={modal.items || []} /><p><b>{modal.person.handle}</b> {post.caption}</p></div>}
+    {modal.type === 'share-post' && <div className="share-post-content"><p>{modal.shareText}</p><input aria-label="Post link" className="form-control" readOnly value={modal.shareUrl} onFocus={(event) => event.currentTarget.select()} /><Button variant="outline" onClick={() => void copyShareLink()}><Share2 size={14} /> Copy post link</Button>{copyStatus && <small role="status">{copyStatus}</small>}</div>}
     {modal.type === 'edit-profile' && <form className="modal-form" onSubmit={(e) => { e.preventDefault(); update((current) => ({ ...current, profile: { ...current.profile, name: profileName.trim() || current.profile.name, bio: bio.trim() } })); onClose() }}><label><span className="field-label">Display name</span><input className="form-control" value={profileName} onChange={(e) => setProfileName(e.target.value)} /></label><label><span className="field-label">Bio</span><textarea className="form-control textarea" maxLength={140} value={bio} onChange={(e) => setBio(e.target.value)} /></label><Button type="submit">Save changes</Button></form>}
     {modal.type === 'notice' && <div className="notice-body"><span className="empty-icon"><Bell size={20} /></span><p>You’re all caught up. New notes from your circle will show here.</p><Button variant="outline" onClick={onClose}>Lovely</Button></div>}
     {modal.type === 'wardrobe-help' && <div className="notice-body"><span className="empty-icon"><SlidersHorizontal size={20} /></span><p>Choose a category above to filter your closet, or search by piece name. Your wardrobe is private by default.</p><Button variant="outline" onClick={onClose}>Got it</Button></div>}
-    {modal.type === 'post-menu' && <div className="notice-body"><p>Would you like to save this moment for later?</p><Button variant="outline" onClick={() => { update((current) => ({ ...current, saved: current.saved.includes(post.id) ? current.saved : [...current.saved, post.id] })); onClose() }}><Bookmark size={15} /> Save moment</Button></div>}
+    {modal.type === 'post-menu' && <div className="notice-body"><p>Save this look?</p><Button variant="outline" onClick={() => { update((current) => ({ ...current, saved: current.saved.includes(post.id) ? current.saved : [...current.saved, post.id] })); onClose() }}><Bookmark size={15} /> Save post</Button></div>}
   </div></div>
 }
 

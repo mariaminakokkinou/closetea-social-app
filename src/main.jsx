@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import App from './App.jsx'
 import { parseProductsCsv } from './catalog.js'
 import './styles.css'
+import './feed.css'
 
 const root = ReactDOM.createRoot(document.getElementById('root'))
 
