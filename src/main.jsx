@@ -10,15 +10,18 @@ const root = ReactDOM.createRoot(document.getElementById('root'))
 
 async function startApp() {
   try {
-    const [coreResponse, secondResponse] = await Promise.all([
+    const [coreResponse, secondResponse, demoResponse] = await Promise.all([
       fetch('/clothing/products.csv'),
       fetch('/clothing/products2.csv'),
+      fetch('/synthetic/demo-data.json'),
     ])
     if (!coreResponse.ok) throw new Error(`Primary catalog request failed (${coreResponse.status}).`)
     if (!secondResponse.ok) throw new Error(`Second catalog request failed (${secondResponse.status}).`)
-    const [coreProducts, secondProducts] = await Promise.all([
+    if (!demoResponse.ok) throw new Error(`Synthetic demo data request failed (${demoResponse.status}).`)
+    const [coreProducts, secondProducts, demoData] = await Promise.all([
       coreResponse.text().then((csv) => parseProductsCsv(csv, 'core')),
       secondResponse.text().then((csv) => parseProductsCsv(csv, 'second')),
+      demoResponse.json(),
     ])
     const allProducts = [...coreProducts, ...secondProducts]
     const ids = new Set()
@@ -33,7 +36,7 @@ async function startApp() {
     root.render(
       <React.StrictMode>
         <BrowserRouter>
-          <App catalog={catalog} catalogIssues={catalogIssues} />
+          <App catalog={catalog} catalogIssues={catalogIssues} demoData={demoData} />
         </BrowserRouter>
       </React.StrictMode>,
     )

@@ -1,0 +1,209 @@
+{
+  "valid": true,
+  "seed": 20261230,
+  "schemaVersion": 2,
+  "counts": {
+    "profiles": 105,
+    "influencers": 7,
+    "clothingItems": 5372,
+    "posts": 1141,
+    "follows": 150430,
+    "likes": 37997,
+    "comments": 1954,
+    "savedOutfits": 5367,
+    "profileViews": 21117,
+    "wardrobeViews": 7525,
+    "wardrobeClicks": 1724,
+    "impressions": 5412139,
+    "reach": 2402598,
+    "socialInteractions": 226114,
+    "events": 227255,
+    "publicProfiles": 86,
+    "privateProfiles": 19,
+    "publicWardrobes": 75,
+    "validClothingImagePaths": 5372,
+    "uniqueReusedClothingImageFiles": 185
+  },
+  "checks": [
+    {
+      "name": "exactly_105_synthetic_profiles",
+      "passed": true,
+      "detail": "found 105"
+    },
+    {
+      "name": "requested_usernames_exist",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "synthetic_dataset_marker",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "unique_profile_ids",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "unique_usernames",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "unique_display_names",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "all_required_profile_fields",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "unique_item_ids",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "unique_post_ids",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "unique_event_ids",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "unique_follow_ids",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "unique_follow_edges",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "all_wardrobes_have_50_to_100_items",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "non_influencers_have_8_to_15_posts",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "influencers_have_20_to_50_posts",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "seven_influencer_profiles",
+      "passed": true,
+      "detail": "found 7"
+    },
+    {
+      "name": "all_clothing_images_exist",
+      "passed": true,
+      "detail": "5372/5372 local clothing image paths exist"
+    },
+    {
+      "name": "valid_categories_source_and_metadata",
+      "passed": true,
+      "detail": "0 invalid item records"
+    },
+    {
+      "name": "no_image_color_mismatch",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "unique_avatar_paths",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "all_profile_avatars_exist",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "every_post_has_valid_owner_complete_outfit_and_tags",
+      "passed": true,
+      "detail": "0 invalid posts"
+    },
+    {
+      "name": "all_posts_have_timestamped_impression_records",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "interaction_events_match_post_records",
+      "passed": true,
+      "detail": "0 event/record mismatches"
+    },
+    {
+      "name": "all_interactions_reference_valid_records",
+      "passed": true,
+      "detail": "0 invalid interaction references"
+    },
+    {
+      "name": "all_follows_have_timestamped_events",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "no_duplicate_audience_follow_events",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "exact_requested_creator_audiences",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "profile_relations_and_saved_likes_match_records",
+      "passed": true,
+      "detail": "0 invalid references"
+    },
+    {
+      "name": "privacy_and_public_feed_visibility",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "private_wardrobes_have_private_item_visibility",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "relationship_counts_derive_from_edges_and_events",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "influencer_follower_range",
+      "passed": true,
+      "detail": ""
+    }
+  ],
+  "issues": [],
+  "limitations": [
+    "The supplied CSVs do not include material metadata; unsupplied materials remain unspecified and explicit name-based guesses are marked inferred.",
+    "Clothing photos are reused from the supplied local catalog; no new garment photographs were generated.",
+    "The app is a local browser demo, not a server-backed multi-account social network; client-side demo analytics cannot be secured from a determined browser user."
+  ],
+  "generation": {
+    "seed": 20261230,
+    "referenceTime": "2026-12-30T12:00:00Z",
+    "clothingImagesGenerated": 0,
+    "clothingImagesReused": 5372,
+    "uniqueExistingClothingImagesReused": 185,
+    "profileAvatarsGeneratedAsLocalSvgIllustrations": 105,
+    "materialMetadata": "inferred only where the product name is explicit; otherwise not specified"
+  }
+}
